@@ -1,0 +1,1420 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Warden — Autonomous AI Security Auditor & Web Scanner</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Identity Services SDK -->
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['Fira Code', 'monospace'],
+          },
+          colors: {
+            cyber: {
+              950: '#03070d',
+              900: '#060c14',
+              850: '#0b1320',
+              800: '#111c2e',
+              750: '#17253d',
+              700: '#1e304d',
+              600: '#284168',
+              accent: '#00f2fe',
+              emerald: '#10b981',
+              danger: '#ef4444',
+              warning: '#f59e0b',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      background-color: #04080f;
+      color: #e2e8f0;
+      font-family: 'Inter', sans-serif;
+    }
+    .glow-cyan {
+      box-shadow: 0 0 35px -5px rgba(0, 242, 254, 0.3);
+    }
+    .glow-emerald {
+      box-shadow: 0 0 35px -5px rgba(16, 185, 129, 0.3);
+    }
+    .glow-red {
+      box-shadow: 0 0 35px -5px rgba(239, 68, 68, 0.35);
+    }
+    .glow-card {
+      transition: all 0.3s ease;
+    }
+    .glow-card:hover {
+      box-shadow: 0 10px 40px -10px rgba(0, 242, 254, 0.25);
+      border-color: rgba(0, 242, 254, 0.4);
+    }
+    .custom-scrollbar::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-track {
+      background: #060c14;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb {
+      background: #1e304d;
+      border-radius: 3px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+      background: #00f2fe;
+    }
+    .radial-bg {
+      background: radial-gradient(circle at 50% 20%, rgba(0, 242, 254, 0.12) 0%, rgba(4, 8, 15, 0) 70%);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col custom-scrollbar overflow-x-hidden">
+
+  <!-- Top Global Navigation Bar -->
+  <header class="border-b border-cyber-750 bg-cyber-950/90 backdrop-blur sticky top-0 z-50">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+      <!-- Logo & Brand -->
+      <div class="flex items-center space-x-3 cursor-pointer" onclick="navigateView('briefing')">
+        <div class="h-10 w-10 rounded-xl bg-gradient-to-tr from-cyan-500 via-blue-600 to-indigo-600 flex items-center justify-center shadow-lg shadow-cyan-500/25">
+          <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center space-x-2">
+            <span class="text-xl font-extrabold tracking-wider text-white">WARDEN</span>
+            <span class="text-[10px] px-2 py-0.5 rounded-full bg-cyan-950 border border-cyan-800 text-cyan-300 font-mono font-semibold">v0.1.0</span>
+          </div>
+          <p class="text-[11px] text-slate-400">Autonomous AI Security Sentinel</p>
+        </div>
+      </div>
+
+      <!-- Navigation Tabs (Briefing vs Scanner Console) -->
+      <nav class="hidden md:flex items-center space-x-1 bg-cyber-900 border border-cyber-750 p-1 rounded-xl">
+        <button id="navBriefingBtn" onclick="navigateView('briefing')" class="px-4 py-1.5 rounded-lg text-xs font-semibold transition bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">
+          Mission Briefing
+        </button>
+        <button id="navScannerBtn" onclick="navigateView('scanner')" class="px-4 py-1.5 rounded-lg text-xs font-semibold transition text-slate-400 hover:text-white flex items-center space-x-1.5">
+          <span>Security Console</span>
+          <span id="navScannerLockBadge" class="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse"></span>
+        </button>
+      </nav>
+
+      <!-- User Auth State / CTA -->
+      <div class="flex items-center space-x-3">
+        <!-- Unauthenticated View: Google Sign In Button -->
+        <div id="unauthNavContainer" class="flex items-center space-x-2">
+          <button onclick="openAuthModal()" class="px-3.5 py-1.5 rounded-xl bg-white hover:bg-slate-100 text-slate-900 text-xs font-semibold flex items-center space-x-2 shadow-md transition active:scale-95">
+            <svg class="w-4 h-4" viewBox="0 0 24 24">
+              <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+              <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+              <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/>
+              <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/>
+            </svg>
+            <span>Sign in with Google</span>
+          </button>
+        </div>
+
+        <!-- Authenticated View: User Avatar, Name, Sign Out -->
+        <div id="authNavContainer" class="hidden flex items-center space-x-3">
+          <div class="flex items-center space-x-2 bg-cyber-900 border border-cyber-750 px-2.5 py-1 rounded-xl">
+            <img id="userAvatarImg" src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=64&q=80" alt="Avatar" class="w-6 h-6 rounded-full border border-cyan-400 object-cover" />
+            <div class="text-left hidden sm:block">
+              <div id="userNameTxt" class="text-xs font-semibold text-white leading-tight">Auditor</div>
+              <div id="userEmailTxt" class="text-[10px] text-slate-400 font-mono leading-tight">user@domain</div>
+            </div>
+          </div>
+          <button onclick="handleLogout()" title="Sign Out" class="p-2 rounded-lg bg-cyber-850 hover:bg-red-950/60 border border-cyber-700 hover:border-red-800 text-slate-400 hover:text-red-400 transition">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ========================================================================= -->
+  <!-- VIEW 1: BRIEFING & MISSION INTRO PAGE                                     -->
+  <!-- ========================================================================= -->
+  <div id="briefingView" class="w-full radial-bg pb-20">
+
+    <!-- Hero Section -->
+    <section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-12 sm:pt-20 pb-16">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
+        <!-- Hero Text & CTA -->
+        <div class="lg:col-span-7 space-y-6 text-left">
+          <!-- Tag Pill -->
+          <div class="inline-flex items-center space-x-2 px-3 py-1.5 rounded-full bg-cyan-950/70 border border-cyan-500/40 text-cyan-300 text-xs font-semibold tracking-wide uppercase">
+            <span class="w-2 h-2 rounded-full bg-cyan-400 animate-pulse"></span>
+            <span>Zero-Exploit Defensive Security Intelligence</span>
+          </div>
+
+          <!-- Main Catchy Title -->
+          <h1 class="text-4xl sm:text-5xl lg:text-6xl font-black text-white tracking-tight leading-[1.1]">
+            Autonomous AI Security Auditor &amp; <span class="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 via-blue-500 to-indigo-400">Web Recon</span>
+          </h1>
+
+          <!-- Description -->
+          <p class="text-base sm:text-lg text-slate-300 font-normal leading-relaxed max-w-2xl">
+            Proactively uncover critical configuration weaknesses, SSL/TLS flaws, missing HTTP security headers, and credential leaks across your websites and codebase trees — guided by contextual Groq AI reasoning.
+          </p>
+
+          <!-- Action CTA Buttons -->
+          <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-4 pt-2">
+            <button onclick="handleLaunchConsoleClick()" class="px-8 py-4 rounded-xl bg-gradient-to-r from-cyan-500 via-blue-600 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-white font-bold text-base shadow-xl shadow-cyan-500/25 flex items-center justify-center space-x-3 transition transform active:scale-95 group">
+              <span>Launch Security Console</span>
+              <svg class="w-5 h-5 group-hover:translate-x-1 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3" />
+              </svg>
+            </button>
+            <a href="#threatPillars" class="px-6 py-4 rounded-xl bg-cyber-850 hover:bg-cyber-800 border border-cyber-750 text-slate-300 font-semibold text-sm flex items-center justify-center space-x-2 transition">
+              <svg class="w-4 h-4 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+              </svg>
+              <span>Explore Threat Vectors</span>
+            </a>
+          </div>
+
+          <!-- Live Key Telemetry Metrics -->
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-6 border-t border-cyber-750/70 font-mono text-xs text-slate-400">
+            <div class="bg-cyber-900/60 p-3 rounded-xl border border-cyber-800">
+              <div class="text-cyan-400 font-bold text-base">100%</div>
+              <div class="text-[11px] text-slate-400">Passive &amp; Safe</div>
+            </div>
+            <div class="bg-cyber-900/60 p-3 rounded-xl border border-cyber-800">
+              <div class="text-blue-400 font-bold text-base">Zero</div>
+              <div class="text-[11px] text-slate-400">Exploit Payloads</div>
+            </div>
+            <div class="bg-cyber-900/60 p-3 rounded-xl border border-cyber-800">
+              <div class="text-emerald-400 font-bold text-base">8+</div>
+              <div class="text-[11px] text-slate-400">Header Checks</div>
+            </div>
+            <div class="bg-cyber-900/60 p-3 rounded-xl border border-cyber-800">
+              <div class="text-purple-400 font-bold text-base">Groq AI</div>
+              <div class="text-[11px] text-slate-400">GPT-OSS 120B</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Catchy Hero Visual 1: Holographic Cyber Sentinel -->
+        <div class="lg:col-span-5 relative group">
+          <div class="absolute -inset-1 bg-gradient-to-r from-cyan-500 to-indigo-600 rounded-3xl blur-2xl opacity-40 group-hover:opacity-70 transition duration-1000"></div>
+          <div class="relative bg-cyber-900 border border-cyber-700/80 rounded-2xl overflow-hidden shadow-2xl">
+            <!-- High Tech Badge Overlay -->
+            <div class="absolute top-4 left-4 z-10 flex items-center space-x-2 px-3 py-1 rounded-full bg-cyber-950/80 backdrop-blur border border-cyan-500/50 text-[11px] font-mono text-cyan-300">
+              <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+              <span>WARDEN SENTINEL CORE</span>
+            </div>
+            <div class="absolute top-4 right-4 z-10 px-2.5 py-1 rounded bg-cyber-950/80 backdrop-blur border border-cyber-700 text-[10px] font-mono text-slate-400">
+              SYS::ACTIVE
+            </div>
+            <!-- Catchy Hero Image -->
+            <img src="/static/img/hero_sentinel.jpg" alt="Warden Cyber Sentinel" class="w-full h-auto object-cover transform group-hover:scale-105 transition duration-700 aspect-[16/10]" />
+            <!-- Bottom HUD Bar -->
+            <div class="p-4 bg-cyber-950/90 border-t border-cyber-750 flex items-center justify-between text-xs font-mono text-slate-400">
+              <span class="flex items-center space-x-1.5 text-emerald-400">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+                <span>Defense Matrix Online</span>
+              </span>
+              <span class="text-slate-500">SHA-256 Verified</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Briefing & Threat Vectors Section -->
+    <section id="threatPillars" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
+      <div class="text-center max-w-3xl mx-auto mb-16 space-y-4">
+        <h2 class="text-xs font-bold tracking-widest text-cyan-400 uppercase font-mono">Defensive Architecture</h2>
+        <h3 class="text-3xl sm:text-4xl font-extrabold text-white">Full-Spectrum Perimeter &amp; Code Intelligence</h3>
+        <p class="text-sm sm:text-base text-slate-400">
+          Warden strictly conducts passive auditing without launching invasive exploit probes against live services. It combines deterministic static rules with Groq AI contextual review.
+        </p>
+      </div>
+
+      <!-- Feature Grid -->
+      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+        <!-- Card 1 -->
+        <div class="bg-cyber-850 border border-cyber-750 rounded-2xl p-6 glow-card space-y-4">
+          <div class="w-12 h-12 rounded-xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center text-cyan-400">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+            </svg>
+          </div>
+          <h4 class="text-lg font-bold text-white">SSL/TLS &amp; Transport</h4>
+          <p class="text-xs text-slate-400 leading-relaxed">
+            Inspects certificate chains, expiry thresholds, deprecated protocols (TLS 1.0/1.1), and verifies strict HTTP to HTTPS redirect enforcement.
+          </p>
+          <div class="pt-2 text-[11px] font-mono text-cyan-400 flex items-center space-x-1">
+            <span>Certifi Verified</span>
+            <span>•</span>
+            <span>Zero False Positives</span>
+          </div>
+        </div>
+
+        <!-- Card 2 -->
+        <div class="bg-cyber-850 border border-cyber-750 rounded-2xl p-6 glow-card space-y-4">
+          <div class="w-12 h-12 rounded-xl bg-blue-500/10 border border-blue-500/30 flex items-center justify-center text-blue-400">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+            </svg>
+          </div>
+          <h4 class="text-lg font-bold text-white">Security Headers</h4>
+          <p class="text-xs text-slate-400 leading-relaxed">
+            Detects missing or misconfigured HSTS, CSP (unsafe-inline / unsafe-eval), X-Frame-Options (Clickjacking), X-Content-Type-Options, and Referrer-Policy.
+          </p>
+          <div class="pt-2 text-[11px] font-mono text-blue-400 flex items-center space-x-1">
+            <span>OWASP Top 10 Aligned</span>
+          </div>
+        </div>
+
+        <!-- Card 3 -->
+        <div class="bg-cyber-850 border border-cyber-750 rounded-2xl p-6 glow-card space-y-4">
+          <div class="w-12 h-12 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+            </svg>
+          </div>
+          <h4 class="text-lg font-bold text-white">Passive Recon &amp; Leaks</h4>
+          <p class="text-xs text-slate-400 leading-relaxed">
+            Checks for exposed <code class="text-amber-300">.git/HEAD</code> or <code class="text-amber-300">.env</code> secrets, administrative paths in <code class="text-amber-300">robots.txt</code>, and cookie security flags.
+          </p>
+          <div class="pt-2 text-[11px] font-mono text-amber-400 flex items-center space-x-1">
+            <span>RFC 9116 security.txt</span>
+          </div>
+        </div>
+
+        <!-- Card 4 -->
+        <div class="bg-cyber-850 border border-cyber-750 rounded-2xl p-6 glow-card space-y-4">
+          <div class="w-12 h-12 rounded-xl bg-purple-500/10 border border-purple-500/30 flex items-center justify-center text-purple-400">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+            </svg>
+          </div>
+          <h4 class="text-lg font-bold text-white">Groq AI Context</h4>
+          <p class="text-xs text-slate-400 leading-relaxed">
+            Sends response profiles to Groq AI for deep contextual analysis, generating plain-English risk rationales and exact copyable configuration fixes.
+          </p>
+          <div class="pt-2 text-[11px] font-mono text-purple-400 flex items-center space-x-1">
+            <span>Actionable Code Patches</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Visual Showcase Section 2: Global Cyber Recon -->
+    <section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
+      <div class="bg-cyber-900 border border-cyber-750 rounded-3xl p-8 sm:p-12 relative overflow-hidden shadow-2xl">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+          <div class="lg:col-span-6 space-y-5">
+            <div class="inline-flex items-center space-x-2 text-xs font-mono text-emerald-400 bg-emerald-950/60 px-3 py-1 rounded-full border border-emerald-800">
+              <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+              <span>LIVE TELEMETRY COCKPIT</span>
+            </div>
+            <h3 class="text-3xl sm:text-4xl font-extrabold text-white leading-tight">
+              Actionable Fixes with 1-Click Copy Directives
+            </h3>
+            <p class="text-sm text-slate-300 leading-relaxed">
+              Every finding surfaced by Warden is paired with concrete remediation instructions. Whether you are running Nginx, Apache, Express.js, or Django, you can copy ready-to-deploy configuration directives immediately.
+            </p>
+            <ul class="space-y-3 text-xs sm:text-sm text-slate-300">
+              <li class="flex items-center space-x-2.5">
+                <span class="w-5 h-5 rounded-full bg-cyan-500/20 text-cyan-400 flex items-center justify-center text-xs">✓</span>
+                <span>Export reports instantly to clean Markdown or JSON for CI/CD gates</span>
+              </li>
+              <li class="flex items-center space-x-2.5">
+                <span class="w-5 h-5 rounded-full bg-cyan-500/20 text-cyan-400 flex items-center justify-center text-xs">✓</span>
+                <span>Dual-mode support: test external websites and drag-and-drop zip codebases</span>
+              </li>
+              <li class="flex items-center space-x-2.5">
+                <span class="w-5 h-5 rounded-full bg-cyan-500/20 text-cyan-400 flex items-center justify-center text-xs">✓</span>
+                <span>Secure Google OAuth 2.0 authentication to protect your audit sessions</span>
+              </li>
+            </ul>
+            <div class="pt-4">
+              <button onclick="handleLaunchConsoleClick()" class="px-7 py-3.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white font-bold text-sm shadow-lg shadow-cyan-500/25 flex items-center space-x-2 transition">
+                <span>Enter Security Console</span>
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7l5 5m0 0l-5 5m5-5H6"/></svg>
+              </button>
+            </div>
+          </div>
+          <div class="lg:col-span-6 relative">
+            <div class="rounded-2xl overflow-hidden border border-cyber-700 shadow-2xl group">
+              <img src="/static/img/cyber_recon.jpg" alt="Cyber Recon Telemetry" class="w-full h-auto object-cover transform group-hover:scale-105 transition duration-700 aspect-[16/10]" />
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <!-- ========================================================================= -->
+  <!-- VIEW 2: INTERACTIVE SECURITY SCANNER DASHBOARD                            -->
+  <!-- ========================================================================= -->
+  <div id="scannerView" class="hidden flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+
+    <!-- Top Banner with Back to Briefing link & Active User Info -->
+    <div class="flex items-center justify-between bg-cyber-900 border border-cyber-750 px-5 py-3 rounded-2xl text-xs">
+      <button onclick="navigateView('briefing')" class="text-cyan-400 hover:text-cyan-300 font-semibold flex items-center space-x-1.5 transition">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
+        </svg>
+        <span>Return to Mission Briefing</span>
+      </button>
+
+      <div class="flex items-center space-x-4">
+        <!-- AI status badge -->
+        <div id="aiStatusBadge" class="flex items-center space-x-2 text-slate-300 font-mono">
+          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+          <span>Groq AI Active</span>
+        </div>
+        <!-- History trigger -->
+        <button onclick="toggleHistoryDrawer()" class="px-3 py-1.5 rounded-lg bg-cyber-800 hover:bg-cyber-750 border border-cyber-700 text-slate-300 flex items-center space-x-1.5 transition">
+          <svg class="w-4 h-4 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+          <span>History (<span id="historyCount">0</span>)</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Scanner Control Deck -->
+    <section class="bg-cyber-850 border border-cyber-700/80 rounded-2xl p-6 sm:p-8 shadow-2xl relative overflow-hidden">
+      <div class="absolute -top-24 -right-24 w-96 h-96 bg-cyan-500/10 rounded-full blur-3xl pointer-events-none"></div>
+      <div class="absolute -bottom-24 -left-24 w-96 h-96 bg-blue-600/10 rounded-full blur-3xl pointer-events-none"></div>
+
+      <!-- Mode Selector Tabs -->
+      <div class="flex items-center space-x-2 border-b border-cyber-700 pb-4 mb-6">
+        <button id="tabWebBtn" onclick="switchScanMode('web')" class="flex items-center space-x-2 px-5 py-2.5 rounded-xl font-medium text-sm transition bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 shadow-sm">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9" />
+          </svg>
+          <span>Scan Website</span>
+        </button>
+        <button id="tabCodeBtn" onclick="switchScanMode('code')" class="flex items-center space-x-2 px-5 py-2.5 rounded-xl font-medium text-sm transition text-slate-400 hover:text-white hover:bg-cyber-800">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+          </svg>
+          <span>Scan Codebase (.zip)</span>
+        </button>
+      </div>
+
+      <!-- Website Scanner Pane -->
+      <div id="webScanPane" class="space-y-6">
+        <div>
+          <label class="block text-sm font-medium text-slate-300 mb-2">Target Website URL or Domain</label>
+          <div class="flex flex-col sm:flex-row gap-3">
+            <div class="relative flex-grow">
+              <div class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-500">
+                <svg class="w-5 h-5 text-cyan-400/80" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
+                </svg>
+              </div>
+              <input id="webUrlInput" type="text" placeholder="https://example.com or domain.com" value="https://example.com"
+                     class="w-full pl-11 pr-4 py-3 bg-cyber-900 border border-cyber-700 rounded-xl text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-500/50 focus:border-cyan-500 transition font-mono text-sm" />
+            </div>
+            <button id="startWebScanBtn" onclick="runWebScan()" class="px-7 py-3 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white font-semibold flex items-center justify-center space-x-2 shadow-lg shadow-cyan-500/20 active:scale-95 transition">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+              </svg>
+              <span>Scan Website</span>
+            </button>
+          </div>
+          <!-- Quick Presets -->
+          <div class="flex flex-wrap items-center gap-2 mt-3 text-xs text-slate-400">
+            <span>Quick test:</span>
+            <button onclick="setWebUrl('https://example.com')" class="px-2.5 py-1 rounded bg-cyber-800 hover:bg-cyber-750 text-cyan-300 font-mono border border-cyber-700">example.com</button>
+            <button onclick="setWebUrl('https://httpbin.org')" class="px-2.5 py-1 rounded bg-cyber-800 hover:bg-cyber-750 text-cyan-300 font-mono border border-cyber-700">httpbin.org</button>
+            <button onclick="setWebUrl('https://owasp.org')" class="px-2.5 py-1 rounded bg-cyber-800 hover:bg-cyber-750 text-cyan-300 font-mono border border-cyber-700">owasp.org</button>
+          </div>
+        </div>
+
+        <!-- Options row -->
+        <div class="flex flex-wrap items-center gap-6 pt-2 text-sm border-t border-cyber-700/60">
+          <label class="flex items-center space-x-2.5 cursor-pointer">
+            <input id="webUseLlm" type="checkbox" checked class="w-4 h-4 rounded bg-cyber-900 border-cyber-700 text-cyan-500 focus:ring-cyan-500/40" />
+            <span class="text-slate-300 font-medium">Groq AI Contextual Review</span>
+            <span class="text-xs px-2 py-0.5 rounded bg-emerald-950 border border-emerald-800 text-emerald-400 font-mono">GPT-OSS 120B</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Codebase Scanner Pane -->
+      <div id="codeScanPane" class="space-y-6 hidden">
+        <div>
+          <label class="block text-sm font-medium text-slate-300 mb-2">Upload Codebase (.zip archive)</label>
+          <div id="dropZone" ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)" ondrop="handleDrop(event)"
+               class="border-2 border-dashed border-cyber-700 hover:border-cyan-500/60 rounded-2xl p-8 text-center bg-cyber-900/60 cursor-pointer transition">
+            <input id="zipFileInput" type="file" accept=".zip" class="hidden" onchange="handleFileSelected(event)" />
+            <div class="flex flex-col items-center space-y-3" onclick="document.getElementById('zipFileInput').click()">
+              <div class="w-14 h-14 rounded-2xl bg-cyber-800 border border-cyber-700 flex items-center justify-center text-cyan-400">
+                <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+                </svg>
+              </div>
+              <div class="text-slate-300">
+                <span class="text-cyan-400 font-semibold">Click to upload</span> or drag and drop a .zip archive
+              </div>
+              <p class="text-xs text-slate-500">Supports project repositories, configuration trees, scripts (max 400 files)</p>
+              <div id="selectedFileName" class="hidden px-3 py-1 bg-cyan-950/70 border border-cyan-800 text-cyan-300 text-xs rounded-full font-mono"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-cyber-700/60 text-sm">
+          <div class="flex items-center space-x-6">
+            <label class="flex items-center space-x-2.5 cursor-pointer">
+              <input id="codeUseLlm" type="checkbox" checked class="w-4 h-4 rounded bg-cyber-900 border-cyber-700 text-cyan-500 focus:ring-cyan-500/40" />
+              <span class="text-slate-300 font-medium">Groq AI Review</span>
+            </label>
+            <div class="flex items-center space-x-2 text-xs text-slate-400">
+              <span>Max files:</span>
+              <select id="codeMaxFiles" class="bg-cyber-900 border border-cyber-700 rounded px-2 py-1 text-slate-300">
+                <option value="100">100 files</option>
+                <option value="400" selected>400 files</option>
+                <option value="1000">1000 files</option>
+              </select>
+            </div>
+          </div>
+          <button id="startCodeScanBtn" onclick="runCodeScan()" class="px-7 py-3 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white font-semibold flex items-center justify-center space-x-2 shadow-lg shadow-cyan-500/20 active:scale-95 transition">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+            </svg>
+            <span>Scan Codebase</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Scan Progress Overlay / Banner -->
+    <section id="scanProgressCard" class="hidden bg-cyber-850 border border-cyan-500/50 rounded-2xl p-6 glow-cyan">
+      <div class="flex items-center justify-between mb-4">
+        <div class="flex items-center space-x-3">
+          <div class="w-5 h-5 rounded-full border-2 border-cyan-400 border-t-transparent animate-spin"></div>
+          <span class="font-semibold text-white tracking-wide">Security Audit in Progress...</span>
+        </div>
+        <span id="scanProgressTarget" class="text-xs font-mono text-cyan-300">Target</span>
+      </div>
+      <div class="w-full bg-cyber-900 rounded-full h-2 mb-3 overflow-hidden">
+        <div id="scanProgressBar" class="bg-gradient-to-r from-cyan-400 to-blue-500 h-2 rounded-full w-1/3 transition-all duration-300"></div>
+      </div>
+      <p id="scanProgressStatus" class="text-xs text-slate-400 font-mono">Initializing passive security probes...</p>
+    </section>
+
+    <!-- Results Section -->
+    <section id="resultsSection" class="hidden space-y-6">
+
+      <!-- Executive Overview Card -->
+      <div class="bg-cyber-850 border border-cyber-700/80 rounded-2xl p-6 sm:p-8 shadow-xl">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-6 pb-6 border-b border-cyber-700/80">
+          <!-- Security Posture Grade -->
+          <div class="flex items-center space-x-5">
+            <div id="gradeBadge" class="w-20 h-20 rounded-2xl flex items-center justify-center font-black text-4xl shadow-xl border-2">
+              A
+            </div>
+            <div>
+              <div class="flex items-center space-x-2">
+                <span class="text-2xl font-bold text-white" id="summaryTargetName">example.com</span>
+                <span id="summaryScanTypeBadge" class="text-xs px-2.5 py-0.5 rounded-full uppercase tracking-wider font-semibold font-mono">website</span>
+              </div>
+              <p id="gradeComment" class="text-sm text-slate-400 mt-1">Audit completed with high confidence.</p>
+              <div class="flex items-center space-x-4 text-xs text-slate-500 font-mono mt-2">
+                <span>Scan ID: <b class="text-slate-300" id="summaryScanId">abc123</b></span>
+                <span>•</span>
+                <span>Duration: <b class="text-slate-300" id="summaryDuration">1.2s</b></span>
+                <span>•</span>
+                <span>Targets Inspected: <b class="text-slate-300" id="summaryFilesCount">5</b></span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Action Buttons (Export, Copy) -->
+          <div class="flex flex-wrap items-center gap-2">
+            <button onclick="copyMarkdownReport()" class="px-3.5 py-2 rounded-xl bg-cyber-800 hover:bg-cyber-700 border border-cyber-700 text-xs font-medium text-slate-200 flex items-center space-x-1.5 transition">
+              <svg class="w-4 h-4 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
+              </svg>
+              <span>Copy Markdown</span>
+            </button>
+            <button onclick="downloadReport('markdown')" class="px-3.5 py-2 rounded-xl bg-cyber-800 hover:bg-cyber-700 border border-cyber-700 text-xs font-medium text-slate-200 flex items-center space-x-1.5 transition">
+              <svg class="w-4 h-4 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+              </svg>
+              <span>Download .md</span>
+            </button>
+            <button onclick="downloadReport('json')" class="px-3.5 py-2 rounded-xl bg-cyber-800 hover:bg-cyber-700 border border-cyber-700 text-xs font-medium text-slate-200 flex items-center space-x-1.5 transition">
+              <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
+              </svg>
+              <span>Download JSON</span>
+            </button>
+            <button onclick="window.print()" class="px-3.5 py-2 rounded-xl bg-cyber-800 hover:bg-cyber-700 border border-cyber-700 text-xs font-medium text-slate-200 flex items-center space-x-1.5 transition">
+              <svg class="w-4 h-4 text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
+              </svg>
+              <span>Print</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Metric Counter Tiles -->
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 pt-6">
+          <div onclick="filterSeverity('all')" class="bg-cyber-900 border border-cyber-700/80 rounded-xl p-3.5 cursor-pointer hover:border-slate-500 transition">
+            <span class="text-xs text-slate-400 block">Total Issues</span>
+            <span class="text-2xl font-bold text-white mt-1" id="countTotal">0</span>
+          </div>
+          <div onclick="filterSeverity('critical')" class="bg-red-950/30 border border-red-900/50 rounded-xl p-3.5 cursor-pointer hover:border-red-500 transition">
+            <span class="text-xs text-red-400 flex items-center space-x-1">
+              <span class="w-2 h-2 rounded-full bg-red-500"></span>
+              <span>Critical</span>
+            </span>
+            <span class="text-2xl font-bold text-red-400 mt-1" id="countCritical">0</span>
+          </div>
+          <div onclick="filterSeverity('high')" class="bg-amber-950/30 border border-amber-900/50 rounded-xl p-3.5 cursor-pointer hover:border-amber-500 transition">
+            <span class="text-xs text-amber-400 flex items-center space-x-1">
+              <span class="w-2 h-2 rounded-full bg-amber-500"></span>
+              <span>High</span>
+            </span>
+            <span class="text-2xl font-bold text-amber-400 mt-1" id="countHigh">0</span>
+          </div>
+          <div onclick="filterSeverity('medium')" class="bg-yellow-950/20 border border-yellow-900/40 rounded-xl p-3.5 cursor-pointer hover:border-yellow-500 transition">
+            <span class="text-xs text-yellow-400 flex items-center space-x-1">
+              <span class="w-2 h-2 rounded-full bg-yellow-400"></span>
+              <span>Medium</span>
+            </span>
+            <span class="text-2xl font-bold text-yellow-400 mt-1" id="countMedium">0</span>
+          </div>
+          <div onclick="filterSeverity('low')" class="bg-blue-950/20 border border-blue-900/40 rounded-xl p-3.5 cursor-pointer hover:border-blue-500 transition">
+            <span class="text-xs text-blue-400 flex items-center space-x-1">
+              <span class="w-2 h-2 rounded-full bg-blue-400"></span>
+              <span>Low</span>
+            </span>
+            <span class="text-2xl font-bold text-blue-400 mt-1" id="countLow">0</span>
+          </div>
+          <div onclick="filterSeverity('info')" class="bg-slate-900/50 border border-slate-800 rounded-xl p-3.5 cursor-pointer hover:border-slate-500 transition">
+            <span class="text-xs text-slate-400 flex items-center space-x-1">
+              <span class="w-2 h-2 rounded-full bg-slate-400"></span>
+              <span>Info</span>
+            </span>
+            <span class="text-2xl font-bold text-slate-300 mt-1" id="countInfo">0</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Findings Explorer Controls -->
+      <div class="flex flex-col sm:flex-row items-center justify-between gap-4">
+        <!-- Search bar -->
+        <div class="relative w-full sm:w-96">
+          <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-500">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+            </svg>
+          </div>
+          <input id="searchInput" oninput="renderFindings()" type="text" placeholder="Filter findings by keyword, URL, or fix..."
+                 class="w-full pl-9 pr-4 py-2 bg-cyber-900 border border-cyber-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-cyan-500" />
+        </div>
+
+        <!-- Severity Filters -->
+        <div class="flex items-center space-x-2 w-full sm:w-auto overflow-x-auto pb-1">
+          <button id="pillAll" onclick="filterSeverity('all')" class="px-3 py-1 rounded-lg text-xs font-medium bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">All</button>
+          <button id="pillCritical" onclick="filterSeverity('critical')" class="px-3 py-1 rounded-lg text-xs font-medium text-slate-400 hover:text-white bg-cyber-900 border border-cyber-700">Critical</button>
+          <button id="pillHigh" onclick="filterSeverity('high')" class="px-3 py-1 rounded-lg text-xs font-medium text-slate-400 hover:text-white bg-cyber-900 border border-cyber-700">High</button>
+          <button id="pillMedium" onclick="filterSeverity('medium')" class="px-3 py-1 rounded-lg text-xs font-medium text-slate-400 hover:text-white bg-cyber-900 border border-cyber-700">Medium</button>
+          <button id="pillLow" onclick="filterSeverity('low')" class="px-3 py-1 rounded-lg text-xs font-medium text-slate-400 hover:text-white bg-cyber-900 border border-cyber-700">Low</button>
+          <button id="pillInfo" onclick="filterSeverity('info')" class="px-3 py-1 rounded-lg text-xs font-medium text-slate-400 hover:text-white bg-cyber-900 border border-cyber-700">Info</button>
+        </div>
+      </div>
+
+      <!-- Findings List -->
+      <div id="findingsContainer" class="space-y-4">
+        <!-- Rendered dynamically -->
+      </div>
+
+      <!-- Empty State -->
+      <div id="emptyFindingsState" class="hidden text-center py-16 bg-cyber-850 border border-cyber-700 rounded-2xl">
+        <div class="w-16 h-16 rounded-full bg-emerald-950 border border-emerald-800 text-emerald-400 flex items-center justify-center mx-auto mb-3">
+          <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
+          </svg>
+        </div>
+        <h3 class="text-lg font-semibold text-white">Clean Security Posture!</h3>
+        <p class="text-sm text-slate-400 max-w-md mx-auto mt-1">No vulnerabilities matching current filters were discovered.</p>
+      </div>
+    </section>
+
+  </div>
+
+  <!-- Google Auth Modal -->
+  <div id="authModal" class="fixed inset-0 z-50 overflow-hidden hidden">
+    <div class="absolute inset-0 bg-black/75 backdrop-blur-md transition-opacity" onclick="closeAuthModal()"></div>
+    <div class="min-h-screen flex items-center justify-center p-4">
+      <div class="relative bg-cyber-900 border border-cyber-700 rounded-2xl max-w-md w-full p-6 sm:p-8 shadow-2xl space-y-6 text-center">
+        <!-- Modal Shield Header -->
+        <div class="w-14 h-14 rounded-2xl bg-gradient-to-tr from-cyan-500 to-indigo-600 flex items-center justify-center mx-auto shadow-lg shadow-cyan-500/25">
+          <svg class="w-7 h-7 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+          </svg>
+        </div>
+
+        <div>
+          <h3 class="text-xl font-bold text-white">Sign In to Warden</h3>
+          <p class="text-xs text-slate-400 mt-1.5 leading-relaxed">
+            Connect with your Google Account to access the Security Audit Console, save audit reports, and review target perimeters.
+          </p>
+        </div>
+
+        <!-- Google GIS Container (if GOOGLE_CLIENT_ID configured) -->
+        <div id="gsiButtonContainer" class="flex justify-center my-2 min-h-[44px]">
+          <!-- Rendered by Google Identity Services or Fallback -->
+        </div>
+
+        <!-- Divider -->
+        <div class="relative flex items-center justify-center">
+          <div class="border-t border-cyber-750 w-full"></div>
+          <span class="bg-cyber-900 px-3 text-[11px] text-slate-500 uppercase tracking-wider font-mono">or instant access</span>
+          <div class="border-t border-cyber-750 w-full"></div>
+        </div>
+
+        <!-- One-Click Demo Mode Button -->
+        <div>
+          <button onclick="handleDemoLogin()" class="w-full py-3 rounded-xl bg-cyber-800 hover:bg-cyber-750 border border-cyber-700 text-slate-200 text-xs font-semibold flex items-center justify-center space-x-2 transition active:scale-95 shadow">
+            <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+            </svg>
+            <span>Continue as Demo Lead Auditor</span>
+          </button>
+          <p class="text-[10px] text-slate-500 mt-2 font-mono">
+            Tip: Set <code class="text-cyan-400">GOOGLE_CLIENT_ID</code> in <code class="text-slate-400">.env</code> to hook into your Google Cloud project.
+          </p>
+        </div>
+
+        <!-- Close Modal Button -->
+        <button onclick="closeAuthModal()" class="text-xs text-slate-400 hover:text-white transition">
+          Cancel
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Scan History Slide-over Drawer -->
+  <div id="historyDrawer" class="fixed inset-0 z-50 overflow-hidden hidden">
+    <div class="absolute inset-0 bg-black/60 backdrop-blur-sm transition-opacity" onclick="toggleHistoryDrawer()"></div>
+    <div class="fixed inset-y-0 right-0 max-w-md w-full bg-cyber-900 border-l border-cyber-700 p-6 flex flex-col shadow-2xl">
+      <div class="flex items-center justify-between pb-4 border-b border-cyber-700">
+        <h3 class="text-lg font-bold text-white flex items-center space-x-2">
+          <span>Recent Audits</span>
+        </h3>
+        <button onclick="toggleHistoryDrawer()" class="text-slate-400 hover:text-white">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+      <div id="historyList" class="flex-grow overflow-y-auto space-y-3 py-4 custom-scrollbar">
+        <!-- History items loaded dynamically -->
+      </div>
+      <div class="pt-4 border-t border-cyber-700">
+        <button onclick="clearHistory()" class="w-full py-2 rounded-xl bg-red-950/40 hover:bg-red-900/60 border border-red-800 text-xs text-red-300 font-medium transition">
+          Clear Local Scan History
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Notification Toast -->
+  <div id="toast" class="fixed bottom-6 right-6 z-50 hidden px-4 py-3 rounded-xl bg-cyber-800 border border-cyan-500 text-cyan-300 text-sm shadow-xl flex items-center space-x-2">
+    <span id="toastMsg">Notification</span>
+  </div>
+
+  <!-- Global Footer -->
+  <footer class="border-t border-cyber-800 bg-cyber-950 py-8 text-center text-xs text-slate-500 mt-auto">
+    <div class="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-4">
+      <div class="flex items-center space-x-2">
+        <span class="font-bold text-slate-300">Warden Security Sentinel</span>
+        <span>•</span>
+        <span>Passive Threat Auditor</span>
+      </div>
+      <p class="text-[11px] text-slate-500">
+        Defensive reconnaissance &amp; contextual AI guidance. Built for security engineers, devops &amp; ethical auditors.
+      </p>
+    </div>
+  </footer>
+
+  <!-- Application Logic -->
+  <script>
+    let currentUser = null;
+    let googleClientId = null;
+    let currentReport = null;
+    let currentScanMode = 'web';
+    let selectedSeverity = 'all';
+    let selectedFile = null;
+    let scanHistory = [];
+
+    // App Initialization
+    window.addEventListener('DOMContentLoaded', async () => {
+      loadHistoryFromStorage();
+      await checkAuthStatus();
+      initGoogleIdentity();
+    });
+
+    // -------------------------------------------------------------------------
+    // View Navigation (Briefing vs Scanner Console)
+    // -------------------------------------------------------------------------
+    function navigateView(viewName) {
+      const briefingView = document.getElementById('briefingView');
+      const scannerView = document.getElementById('scannerView');
+      const briefingBtn = document.getElementById('navBriefingBtn');
+      const scannerBtn = document.getElementById('navScannerBtn');
+
+      if (viewName === 'scanner') {
+        briefingView.classList.add('hidden');
+        scannerView.classList.remove('hidden');
+
+        scannerBtn.className = "px-4 py-1.5 rounded-lg text-xs font-semibold transition bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 flex items-center space-x-1.5";
+        briefingBtn.className = "px-4 py-1.5 rounded-lg text-xs font-semibold transition text-slate-400 hover:text-white";
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } else {
+        scannerView.classList.add('hidden');
+        briefingView.classList.remove('hidden');
+
+        briefingBtn.className = "px-4 py-1.5 rounded-lg text-xs font-semibold transition bg-cyan-500/20 text-cyan-300 border border-cyan-500/40";
+        scannerBtn.className = "px-4 py-1.5 rounded-lg text-xs font-semibold transition text-slate-400 hover:text-white flex items-center space-x-1.5";
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    }
+
+    function handleLaunchConsoleClick() {
+      if (currentUser) {
+        navigateView('scanner');
+      } else {
+        openAuthModal();
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // Authentication & Google Sign-In
+    // -------------------------------------------------------------------------
+    async function checkAuthStatus() {
+      try {
+        const res = await fetch('/auth/me');
+        if (res.ok) {
+          const data = await res.json();
+          googleClientId = data.google_client_id;
+          if (data.authenticated && data.user) {
+            setLoggedInUser(data.user);
+          } else {
+            setLoggedOutState();
+          }
+        }
+      } catch (err) {
+        console.warn('Auth status check error:', err);
+      }
+    }
+
+    function setLoggedInUser(user) {
+      currentUser = user;
+      document.getElementById('unauthNavContainer').classList.add('hidden');
+      document.getElementById('authNavContainer').classList.remove('hidden');
+
+      document.getElementById('userNameTxt').textContent = user.name || user.email.split('@')[0];
+      document.getElementById('userEmailTxt').textContent = user.email;
+      if (user.picture) {
+        document.getElementById('userAvatarImg').src = user.picture;
+      }
+      closeAuthModal();
+    }
+
+    function setLoggedOutState() {
+      currentUser = null;
+      document.getElementById('authNavContainer').classList.add('hidden');
+      document.getElementById('unauthNavContainer').classList.remove('hidden');
+    }
+
+    function openAuthModal() {
+      document.getElementById('authModal').classList.remove('hidden');
+      renderGoogleButton();
+    }
+
+    function closeAuthModal() {
+      document.getElementById('authModal').classList.add('hidden');
+    }
+
+    function initGoogleIdentity() {
+      if (typeof google !== 'undefined' && google.accounts && google.accounts.id) {
+        renderGoogleButton();
+      } else {
+        setTimeout(initGoogleIdentity, 600);
+      }
+    }
+
+    function renderGoogleButton() {
+      const container = document.getElementById('gsiButtonContainer');
+      if (!container) return;
+
+      if (googleClientId && typeof google !== 'undefined' && google.accounts && google.accounts.id) {
+        google.accounts.id.initialize({
+          client_id: googleClientId,
+          callback: handleGoogleCredentialResponse,
+        });
+
+        google.accounts.id.renderButton(container, {
+          theme: 'filled_black',
+          size: 'large',
+          text: 'signin_with',
+          shape: 'pill',
+          width: 280,
+        });
+      } else {
+        // Fallback button if Google Client ID is not yet configured in .env
+        container.innerHTML = `
+          <button onclick="handleDemoLogin()" class="w-full max-w-xs py-2.5 px-4 rounded-full bg-white hover:bg-slate-100 text-slate-900 text-xs font-semibold flex items-center justify-center space-x-2.5 shadow transition">
+            <svg class="w-4 h-4" viewBox="0 0 24 24">
+              <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+              <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+              <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/>
+              <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/>
+            </svg>
+            <span>Sign in with Google Account</span>
+          </button>
+        `;
+      }
+    }
+
+    async function handleGoogleCredentialResponse(response) {
+      try {
+        const res = await fetch('/auth/google', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ credential: response.credential }),
+        });
+        if (!res.ok) {
+          const err = await res.json();
+          throw new Error(err.detail || 'Google auth verification failed.');
+        }
+        const data = await res.json();
+        setLoggedInUser(data.user);
+        showToast(`Welcome back, ${data.user.name}!`);
+        navigateView('scanner');
+      } catch (err) {
+        showToast(err.message);
+      }
+    }
+
+    async function handleDemoLogin() {
+      try {
+        const res = await fetch('/auth/demo', { method: 'POST' });
+        if (res.ok) {
+          const data = await res.json();
+          setLoggedInUser(data.user);
+          showToast(`Authenticated as ${data.user.name}`);
+          navigateView('scanner');
+        }
+      } catch (err) {
+        showToast('Demo login error: ' + err.message);
+      }
+    }
+
+    async function handleLogout() {
+      try {
+        await fetch('/auth/logout', { method: 'POST' });
+        setLoggedOutState();
+        showToast('Signed out successfully.');
+        navigateView('briefing');
+      } catch (e) {
+        setLoggedOutState();
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // Scanner Console Logic
+    // -------------------------------------------------------------------------
+    function switchScanMode(mode) {
+      currentScanMode = mode;
+      const webBtn = document.getElementById('tabWebBtn');
+      const codeBtn = document.getElementById('tabCodeBtn');
+      const webPane = document.getElementById('webScanPane');
+      const codePane = document.getElementById('codeScanPane');
+
+      if (mode === 'web') {
+        webBtn.className = "flex items-center space-x-2 px-5 py-2.5 rounded-xl font-medium text-sm transition bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 shadow-sm";
+        codeBtn.className = "flex items-center space-x-2 px-5 py-2.5 rounded-xl font-medium text-sm transition text-slate-400 hover:text-white hover:bg-cyber-800";
+        webPane.classList.remove('hidden');
+        codePane.classList.add('hidden');
+      } else {
+        codeBtn.className = "flex items-center space-x-2 px-5 py-2.5 rounded-xl font-medium text-sm transition bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 shadow-sm";
+        webBtn.className = "flex items-center space-x-2 px-5 py-2.5 rounded-xl font-medium text-sm transition text-slate-400 hover:text-white hover:bg-cyber-800";
+        codePane.classList.remove('hidden');
+        webPane.classList.add('hidden');
+      }
+    }
+
+    function setWebUrl(url) {
+      document.getElementById('webUrlInput').value = url;
+    }
+
+    function showToast(message) {
+      const toast = document.getElementById('toast');
+      const msg = document.getElementById('toastMsg');
+      msg.textContent = message;
+      toast.classList.remove('hidden');
+      setTimeout(() => toast.classList.add('hidden'), 3500);
+    }
+
+    // Drag and drop for zip
+    function handleDragOver(e) {
+      e.preventDefault();
+      document.getElementById('dropZone').classList.add('border-cyan-400', 'bg-cyan-950/20');
+    }
+    function handleDragLeave(e) {
+      e.preventDefault();
+      document.getElementById('dropZone').classList.remove('border-cyan-400', 'bg-cyan-950/20');
+    }
+    function handleDrop(e) {
+      e.preventDefault();
+      document.getElementById('dropZone').classList.remove('border-cyan-400', 'bg-cyan-950/20');
+      if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+        setZipFile(e.dataTransfer.files[0]);
+      }
+    }
+    function handleFileSelected(e) {
+      if (e.target.files && e.target.files[0]) {
+        setZipFile(e.target.files[0]);
+      }
+    }
+    function setZipFile(file) {
+      if (!file.name.toLowerCase().endsWith('.zip')) {
+        showToast('Please select a .zip archive file.');
+        return;
+      }
+      selectedFile = file;
+      const fnTag = document.getElementById('selectedFileName');
+      fnTag.textContent = `${file.name} (${(file.size / 1024 / 1024).toFixed(2)} MB)`;
+      fnTag.classList.remove('hidden');
+    }
+
+    // Progress Visualization
+    let progressTimer = null;
+    function startProgressVisual(target) {
+      document.getElementById('resultsSection').classList.add('hidden');
+      const card = document.getElementById('scanProgressCard');
+      card.classList.remove('hidden');
+      document.getElementById('scanProgressTarget').textContent = target;
+
+      const pBar = document.getElementById('scanProgressBar');
+      const pStatus = document.getElementById('scanProgressStatus');
+      pBar.style.width = '15%';
+
+      const steps = [
+        "Resolving target and checking SSL/TLS certificate...",
+        "Analyzing HTTP Security Headers (HSTS, CSP, X-Frame-Options)...",
+        "Inspecting cookie security attributes & SameSite policies...",
+        "Checking client-side HTML, mixed content & forms...",
+        "Passive endpoint probing (robots.txt, security.txt, leaks)...",
+        "Engaging Groq AI contextual review (GPT-OSS 120B)...",
+        "Aggregating, scoring, and deduplicating findings..."
+      ];
+      let stepIdx = 0;
+      pStatus.textContent = steps[0];
+
+      if (progressTimer) clearInterval(progressTimer);
+      progressTimer = setInterval(() => {
+        stepIdx++;
+        if (stepIdx < steps.length) {
+          pStatus.textContent = steps[stepIdx];
+          pBar.style.width = `${Math.min(90, 15 + stepIdx * 12)}%`;
+        }
+      }, 1200);
+    }
+
+    function stopProgressVisual() {
+      if (progressTimer) clearInterval(progressTimer);
+      document.getElementById('scanProgressBar').style.width = '100%';
+      setTimeout(() => {
+        document.getElementById('scanProgressCard').classList.add('hidden');
+      }, 400);
+    }
+
+    // Run Website Scan
+    async function runWebScan() {
+      const url = document.getElementById('webUrlInput').value.trim();
+      if (!url) {
+        showToast('Please enter a target URL.');
+        return;
+      }
+      const useLlm = document.getElementById('webUseLlm').checked;
+      const scanBtn = document.getElementById('startWebScanBtn');
+      scanBtn.disabled = true;
+
+      startProgressVisual(url);
+
+      try {
+        const response = await fetch('/scan/web', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url, use_llm: useLlm })
+        });
+
+        if (!response.ok) {
+          const err = await response.json();
+          throw new Error(err.detail || 'Scan failed.');
+        }
+
+        const report = await response.json();
+        handleScanComplete(report);
+      } catch (err) {
+        showToast(`Scan error: ${err.message}`);
+      } finally {
+        scanBtn.disabled = false;
+        stopProgressVisual();
+      }
+    }
+
+    // Run Codebase Scan
+    async function runCodeScan() {
+      if (!selectedFile) {
+        showToast('Please select or drop a .zip archive first.');
+        return;
+      }
+      const useLlm = document.getElementById('codeUseLlm').checked;
+      const maxFiles = parseInt(document.getElementById('codeMaxFiles').value, 10);
+      const scanBtn = document.getElementById('startCodeScanBtn');
+      scanBtn.disabled = true;
+
+      startProgressVisual(selectedFile.name);
+
+      const formData = new FormData();
+      formData.append('file', selectedFile);
+
+      try {
+        const response = await fetch(`/scan?use_llm=${useLlm}&max_files=${maxFiles}`, {
+          method: 'POST',
+          body: formData
+        });
+
+        if (!response.ok) {
+          const err = await response.json();
+          throw new Error(err.detail || 'Scan failed.');
+        }
+
+        const report = await response.json();
+        handleScanComplete(report);
+      } catch (err) {
+        showToast(`Scan error: ${err.message}`);
+      } finally {
+        scanBtn.disabled = false;
+        stopProgressVisual();
+      }
+    }
+
+    function handleScanComplete(report) {
+      currentReport = report;
+      saveScanToHistory(report);
+      renderReportSummary(report);
+      renderFindings();
+      document.getElementById('resultsSection').classList.remove('hidden');
+      document.getElementById('resultsSection').scrollIntoView({ behavior: 'smooth' });
+    }
+
+    function calculateGrade(summary) {
+      const counts = summary.by_severity || {};
+      const crit = counts['critical'] || 0;
+      const high = counts['high'] || 0;
+      const med = counts['medium'] || 0;
+
+      if (crit > 0) return { grade: 'F', color: 'border-red-500 text-red-400 bg-red-950/40 glow-red', comment: 'Critical vulnerabilities require immediate remediation.' };
+      if (high >= 2) return { grade: 'D', color: 'border-amber-500 text-amber-400 bg-amber-950/40', comment: 'Multiple high-risk findings detected.' };
+      if (high === 1) return { grade: 'C', color: 'border-yellow-500 text-yellow-400 bg-yellow-950/40', comment: 'Moderate security risk — high severity issue flagged.' };
+      if (med >= 2) return { grade: 'B', color: 'border-blue-500 text-blue-400 bg-blue-950/40', comment: 'Good posture, but missing defense-in-depth controls.' };
+      return { grade: 'A', color: 'border-emerald-500 text-emerald-400 bg-emerald-950/40 glow-emerald', comment: 'Excellent security configuration! No critical issues.' };
+    }
+
+    function renderReportSummary(report) {
+      const s = report.summary;
+      document.getElementById('summaryTargetName').textContent = s.target_path;
+      document.getElementById('summaryScanId').textContent = s.scan_id;
+      document.getElementById('summaryDuration').textContent = `${s.duration_seconds.toFixed(2)}s`;
+      document.getElementById('summaryFilesCount').textContent = s.files_scanned;
+
+      const typeBadge = document.getElementById('summaryScanTypeBadge');
+      typeBadge.textContent = s.scan_type || 'audit';
+      if ((s.scan_type || '').toLowerCase() === 'website') {
+        typeBadge.className = 'text-xs px-2.5 py-0.5 rounded-full uppercase tracking-wider font-semibold font-mono bg-cyan-950 text-cyan-300 border border-cyan-800';
+      } else {
+        typeBadge.className = 'text-xs px-2.5 py-0.5 rounded-full uppercase tracking-wider font-semibold font-mono bg-purple-950 text-purple-300 border border-purple-800';
+      }
+
+      const { grade, color, comment } = calculateGrade(s);
+      const gradeBadge = document.getElementById('gradeBadge');
+      gradeBadge.textContent = grade;
+      gradeBadge.className = `w-20 h-20 rounded-2xl flex items-center justify-center font-black text-4xl shadow-xl border-2 ${color}`;
+      document.getElementById('gradeComment').textContent = comment;
+
+      // Counts
+      const sev = s.by_severity || {};
+      document.getElementById('countTotal').textContent = s.total_findings;
+      document.getElementById('countCritical').textContent = sev['critical'] || 0;
+      document.getElementById('countHigh').textContent = sev['high'] || 0;
+      document.getElementById('countMedium').textContent = sev['medium'] || 0;
+      document.getElementById('countLow').textContent = sev['low'] || 0;
+      document.getElementById('countInfo').textContent = sev['info'] || 0;
+    }
+
+    function filterSeverity(sev) {
+      selectedSeverity = sev;
+      const pills = ['all', 'critical', 'high', 'medium', 'low', 'info'];
+      pills.forEach(p => {
+        const el = document.getElementById(`pill${p.charAt(0).toUpperCase() + p.slice(1)}`);
+        if (p === sev) {
+          el.className = "px-3 py-1 rounded-lg text-xs font-medium bg-cyan-500/20 text-cyan-300 border border-cyan-500/40";
+        } else {
+          el.className = "px-3 py-1 rounded-lg text-xs font-medium text-slate-400 hover:text-white bg-cyber-900 border border-cyber-700";
+        }
+      });
+      renderFindings();
+    }
+
+    function renderFindings() {
+      if (!currentReport) return;
+      const container = document.getElementById('findingsContainer');
+      const emptyState = document.getElementById('emptyFindingsState');
+      const query = (document.getElementById('searchInput').value || '').toLowerCase();
+
+      let items = currentReport.findings || [];
+
+      // Filter by severity
+      if (selectedSeverity !== 'all') {
+        items = items.filter(f => (f.severity || '').toLowerCase() === selectedSeverity);
+      }
+
+      // Filter by search query
+      if (query) {
+        items = items.filter(f =>
+          (f.title || '').toLowerCase().includes(query) ||
+          (f.description || '').toLowerCase().includes(query) ||
+          (f.file_path || '').toLowerCase().includes(query) ||
+          (f.category || '').toLowerCase().includes(query) ||
+          (f.recommendation || '').toLowerCase().includes(query)
+        );
+      }
+
+      if (items.length === 0) {
+        container.innerHTML = '';
+        emptyState.classList.remove('hidden');
+        return;
+      }
+      emptyState.classList.add('hidden');
+
+      const sevStyles = {
+        critical: { badge: 'bg-red-950/60 text-red-300 border-red-800', dot: 'bg-red-500', border: 'hover:border-red-500/50' },
+        high: { badge: 'bg-amber-950/60 text-amber-300 border-amber-800', dot: 'bg-amber-500', border: 'hover:border-amber-500/50' },
+        medium: { badge: 'bg-yellow-950/60 text-yellow-300 border-yellow-800', dot: 'bg-yellow-400', border: 'hover:border-yellow-500/50' },
+        low: { badge: 'bg-blue-950/60 text-blue-300 border-blue-800', dot: 'bg-blue-400', border: 'hover:border-blue-500/50' },
+        info: { badge: 'bg-slate-800 text-slate-300 border-slate-700', dot: 'bg-slate-400', border: 'hover:border-slate-500/50' },
+      };
+
+      container.innerHTML = items.map((f, idx) => {
+        const sev = (f.severity || 'info').toLowerCase();
+        const style = sevStyles[sev] || sevStyles.info;
+        const sourceBadge = f.source === 'llm'
+          ? '<span class="px-2 py-0.5 rounded bg-emerald-950/80 border border-emerald-800 text-emerald-300 text-xs font-mono">Groq AI</span>'
+          : '<span class="px-2 py-0.5 rounded bg-cyber-800 border border-cyber-700 text-slate-300 text-xs font-mono">Static Check</span>';
+
+        return `
+          <div class="bg-cyber-850 border border-cyber-700/80 rounded-2xl p-5 sm:p-6 transition ${style.border} shadow-lg space-y-4">
+            <!-- Header Row -->
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div class="flex items-center space-x-3">
+                <span class="inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-full text-xs font-semibold uppercase tracking-wider border ${style.badge}">
+                  <span class="w-2 h-2 rounded-full ${style.dot}"></span>
+                  <span>${sev}</span>
+                </span>
+                <h4 class="text-base font-bold text-white">${escapeHtml(f.title)}</h4>
+              </div>
+              <div class="flex items-center space-x-2">
+                <span class="px-2 py-0.5 rounded bg-cyber-900 border border-cyber-700 text-slate-400 text-xs font-mono">${escapeHtml(f.category)}</span>
+                ${sourceBadge}
+              </div>
+            </div>
+
+            <!-- Path / Location -->
+            <div class="flex items-center space-x-2 text-xs font-mono text-cyan-400/90 bg-cyber-900/80 px-3 py-1.5 rounded-lg border border-cyber-700/60 overflow-x-auto">
+              <svg class="w-3.5 h-3.5 text-slate-500 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+              </svg>
+              <span>${escapeHtml(f.file_path)}${f.line_number ? `:${f.line_number}` : ''}</span>
+            </div>
+
+            <!-- Description -->
+            <p class="text-sm text-slate-300 leading-relaxed">${escapeHtml(f.description)}</p>
+
+            <!-- Snippet (if available) -->
+            ${f.snippet ? `
+              <div class="bg-cyber-900 rounded-xl border border-cyber-700/70 p-3.5 text-xs font-mono text-slate-300 relative group overflow-x-auto custom-scrollbar">
+                <div class="text-[10px] text-slate-500 uppercase tracking-wider mb-1">Evidence / Snippet:</div>
+                <code>${escapeHtml(f.snippet)}</code>
+                <button onclick="copyText('${escapeAttr(f.snippet)}', 'Snippet copied!')" class="absolute top-2 right-2 px-2 py-1 bg-cyber-800 hover:bg-cyber-750 border border-cyber-700 rounded text-[10px] text-slate-300 transition">
+                  Copy
+                </button>
+              </div>
+            ` : ''}
+
+            <!-- Recommendation & Fix -->
+            <div class="bg-gradient-to-r from-emerald-950/30 to-cyber-900 border border-emerald-900/60 rounded-xl p-4">
+              <div class="flex items-center justify-between mb-1.5">
+                <span class="text-xs font-semibold text-emerald-400 flex items-center space-x-1.5">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                  </svg>
+                  <span>Recommended Fix</span>
+                </span>
+                <button onclick="copyText('${escapeAttr(f.recommendation)}', 'Fix directive copied!')" class="text-xs text-emerald-400 hover:text-emerald-300 flex items-center space-x-1">
+                  <span>Copy Fix</span>
+                </button>
+              </div>
+              <p class="text-xs text-slate-300 font-mono leading-relaxed">${escapeHtml(f.recommendation)}</p>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // Helpers
+    function escapeHtml(str) {
+      if (!str) return '';
+      return String(str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[m]);
+    }
+    function escapeAttr(str) {
+      if (!str) return '';
+      return String(str).replace(/'/g, "\\'").replace(/"/g, '&quot;').replace(/\n/g, ' ');
+    }
+
+    function copyText(text, successMsg) {
+      navigator.clipboard.writeText(text);
+      showToast(successMsg || 'Copied to clipboard!');
+    }
+
+    async function copyMarkdownReport() {
+      if (!currentReport) return;
+      try {
+        const res = await fetch(`/report/${currentReport.summary.scan_id}/markdown`);
+        if (res.ok) {
+          const md = await res.text();
+          navigator.clipboard.writeText(md);
+          showToast('Markdown report copied to clipboard!');
+        }
+      } catch (e) {
+        showToast('Failed to copy report.');
+      }
+    }
+
+    async function downloadReport(format) {
+      if (!currentReport) return;
+      const scanId = currentReport.summary.scan_id;
+      if (format === 'markdown') {
+        const res = await fetch(`/report/${scanId}/markdown`);
+        const text = await res.text();
+        downloadBlob(text, `warden-report-${scanId}.md`, 'text/markdown');
+      } else {
+        const text = JSON.stringify(currentReport, null, 2);
+        downloadBlob(text, `warden-report-${scanId}.json`, 'application/json');
+      }
+    }
+
+    function downloadBlob(content, filename, type) {
+      const blob = new Blob([content], { type });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    // History Storage
+    function saveScanToHistory(report) {
+      scanHistory = scanHistory.filter(h => h.summary.scan_id !== report.summary.scan_id);
+      scanHistory.unshift(report);
+      if (scanHistory.length > 20) scanHistory.pop();
+      try {
+        localStorage.setItem('warden_scan_history', JSON.stringify(scanHistory));
+      } catch (e) {}
+      updateHistoryUI();
+    }
+
+    function loadHistoryFromStorage() {
+      try {
+        const saved = localStorage.getItem('warden_scan_history');
+        if (saved) {
+          scanHistory = JSON.parse(saved);
+        }
+      } catch (e) {}
+      updateHistoryUI();
+    }
+
+    function clearHistory() {
+      scanHistory = [];
+      localStorage.removeItem('warden_scan_history');
+      updateHistoryUI();
+      toggleHistoryDrawer();
+      showToast('Scan history cleared.');
+    }
+
+    function updateHistoryUI() {
+      document.getElementById('historyCount').textContent = scanHistory.length;
+      const list = document.getElementById('historyList');
+      if (scanHistory.length === 0) {
+        list.innerHTML = `<p class="text-xs text-slate-500 text-center py-8">No previous audits stored.</p>`;
+        return;
+      }
+      list.innerHTML = scanHistory.map(item => {
+        const s = item.summary;
+        const total = s.total_findings || 0;
+        const crit = (s.by_severity || {})['critical'] || 0;
+        return `
+          <div onclick="loadPastReport('${s.scan_id}')" class="p-3 bg-cyber-850 hover:bg-cyber-800 border border-cyber-700/80 rounded-xl cursor-pointer transition">
+            <div class="flex items-center justify-between text-xs mb-1">
+              <span class="font-bold text-white truncate max-w-[200px]">${escapeHtml(s.target_path)}</span>
+              <span class="text-[10px] uppercase font-mono px-1.5 py-0.5 rounded bg-cyber-900 text-cyan-400">${s.scan_type || 'audit'}</span>
+            </div>
+            <div class="flex items-center justify-between text-[11px] text-slate-400 font-mono">
+              <span>${total} issues (${crit} crit)</span>
+              <span>${s.duration_seconds.toFixed(1)}s</span>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function loadPastReport(scanId) {
+      const found = scanHistory.find(h => h.summary.scan_id === scanId);
+      if (found) {
+        handleScanComplete(found);
+        toggleHistoryDrawer();
+      }
+    }
+
+    function toggleHistoryDrawer() {
+      const drawer = document.getElementById('historyDrawer');
+      drawer.classList.toggle('hidden');
+    }
+  </script>
+</body>
+</html>

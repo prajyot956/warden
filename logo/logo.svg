@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200">
+  <defs>
+    <linearGradient id="wardenGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1f6feb"/>
+      <stop offset="100%" stop-color="#0d3c7a"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Shield silhouette -->
+  <path d="M100 12
+           L176 40
+           V96
+           C176 142 144 174 100 188
+           C56 174 24 142 24 96
+           V40
+           Z"
+        fill="url(#wardenGrad)" stroke="#0a2647" stroke-width="4"/>
+
+  <!-- Inner notch / "open bracket" motif, nodding to code review -->
+  <path d="M80 70 L58 100 L80 130"
+        fill="none" stroke="#ffffff" stroke-width="10"
+        stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M120 70 L142 100 L120 130"
+        fill="none" stroke="#ffffff" stroke-width="10"
+        stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Center dot: the "finding" the auditor flags -->
+  <circle cx="100" cy="100" r="7" fill="#ffd866"/>
+</svg>
