@@ -20,5 +20,6 @@ RUN pip install --no-cache-dir -e .
 
 EXPOSE 8000
 
-# Start Uvicorn bound to dynamic $PORT (required by Render, Railway, Fly.io, Cloud Run)
-CMD ["sh", "-c", "uvicorn warden.main:app --host 0.0.0.0 --port ${PORT}"]
+# Start Uvicorn bound to dynamic $PORT with server header disabled
+CMD ["sh", "-c", "uvicorn warden.main:app --host 0.0.0.0 --port ${PORT} --no-server-header"]
+

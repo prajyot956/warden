@@ -1,0 +1,4 @@
+# Warden Security Sentinel robots.txt
+# Sensitive endpoints are protected by real session authentication, not security-by-obscurity.
+User-agent: *
+Allow: /

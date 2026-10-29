@@ -1,4 +1,16 @@
-"""FastAPI app exposing Warden as an HTTP service, interactive web UI, and Google Auth."""
+"""FastAPI app exposing Warden as an HTTP service, interactive web UI, and Google Auth.
+
+Hardened with central security middleware:
+- HSTS (1 year, includeSubDomains)
+- CSP-Report-Only with per-request cryptographic nonce
+- X-Content-Type-Options: nosniff
+- Referrer-Policy: strict-origin-when-cross-origin
+- Permissions-Policy: camera=(), microphone=(), geolocation=()
+- Cross-Origin-Opener-Policy: same-origin
+- Server / X-Powered-By header stripping
+- HTTP -> HTTPS 301 redirection
+- Strict cookie flags (Secure, HttpOnly, SameSite=Lax)
+"""
 
 from __future__ import annotations
 
@@ -9,7 +21,7 @@ import zipfile
 from typing import Optional
 
 from dotenv import load_dotenv
-from fastapi import Cookie, FastAPI, File, Header, HTTPException, Response, UploadFile
+from fastapi import Cookie, FastAPI, File, Header, HTTPException, Request, Response, UploadFile
 from fastapi.responses import HTMLResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -31,6 +43,7 @@ from warden.auth import (
 from warden.models import ScanReport, ScanSummary
 from warden.report import to_markdown
 from warden.scanner.web_scanner import audit_website
+from warden.security import SecurityHeadersMiddleware, inject_csp_nonce
 
 load_dotenv()
 
@@ -39,6 +52,9 @@ app = FastAPI(
     description="AI-assisted configuration, code & website security auditor (passive review only).",
     version=__version__,
 )
+
+# Register Central Security Hardening Middleware
+app.add_middleware(SecurityHeadersMiddleware)
 
 STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
 STATIC_INDEX = os.path.join(STATIC_DIR, "index.html")
@@ -79,17 +95,31 @@ def _resolve_session_user(
 
 
 @app.get("/", response_class=HTMLResponse)
-def index_page():
-    """Serve the Warden interactive Security Auditor UI and Briefing page."""
+def index_page(request: Request):
+    """Serve the Warden interactive Security Auditor UI and Briefing page with injected CSP nonce."""
+    nonce = getattr(request.state, "csp_nonce", "")
     if os.path.exists(STATIC_INDEX):
         with open(STATIC_INDEX, "r", encoding="utf-8") as f:
-            return HTMLResponse(content=f.read())
-    return HTMLResponse(content="<h1>Warden API Running</h1><p>static/index.html not found</p>")
+            content = f.read()
+            if nonce:
+                content = inject_csp_nonce(content, nonce)
+            return HTMLResponse(content=content, media_type="text/html; charset=utf-8")
+    return HTMLResponse(content="<h1>Warden API Running</h1><p>static/index.html not found</p>", media_type="text/html; charset=utf-8")
 
 
 @app.get("/ui", response_class=HTMLResponse)
-def ui_page():
-    return index_page()
+def ui_page(request: Request):
+    return index_page(request)
+
+
+@app.get("/robots.txt", response_class=PlainTextResponse)
+def robots_txt():
+    """Serve clean robots.txt that avoids exposing sensitive admin/private paths."""
+    robots_path = os.path.join(STATIC_DIR, "robots.txt")
+    if os.path.exists(robots_path):
+        with open(robots_path, "r", encoding="utf-8") as f:
+            return PlainTextResponse(content=f.read(), media_type="text/plain; charset=utf-8")
+    return PlainTextResponse(content="User-agent: *\nAllow: /\n", media_type="text/plain; charset=utf-8")
 
 
 # ---------------------------------------------------------------------------
@@ -124,6 +154,7 @@ def login_with_google(req: GoogleAuthRequest, response: Response):
         key=SESSION_COOKIE_NAME,
         value=token,
         httponly=True,
+        secure=True,
         samesite="lax",
         max_age=60 * 60 * 24 * 7,
     )
@@ -138,6 +169,7 @@ def login_demo_account(response: Response):
         key=SESSION_COOKIE_NAME,
         value=token,
         httponly=True,
+        secure=True,
         samesite="lax",
         max_age=60 * 60 * 24 * 7,
     )
@@ -156,7 +188,12 @@ def logout(
         token = authorization.split("Bearer ", 1)[1].strip()
 
     revoke_session(token)
-    response.delete_cookie(key=SESSION_COOKIE_NAME)
+    response.delete_cookie(
+        key=SESSION_COOKIE_NAME,
+        httponly=True,
+        secure=True,
+        samesite="lax",
+    )
     return {"status": "ok"}
 
 
@@ -255,4 +292,4 @@ def get_report_markdown(scan_id: str):
 if __name__ == "__main__":
     import uvicorn
     port = int(os.environ.get("PORT", 8000))
-    uvicorn.run("warden.main:app", host="0.0.0.0", port=port, reload=False)
+    uvicorn.run("warden.main:app", host="0.0.0.0", port=port, reload=False, server_header=False)
