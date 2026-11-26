@@ -48,3 +48,4 @@ curl -s -I -X GET "$TARGET_URL/health" -H "X-Forwarded-Proto: http" -H "Host: wa
 echo ""
 echo "------------------- Checking robots.txt -----------------"
 curl -s "$TARGET_URL/robots.txt"
+

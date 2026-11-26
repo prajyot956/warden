@@ -91,3 +91,4 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
             del response.headers["x-powered-by"]
 
         return response
+
