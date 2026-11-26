@@ -79,6 +79,84 @@
     .radial-bg {
       background: radial-gradient(circle at 50% 20%, rgba(0, 242, 254, 0.12) 0%, rgba(4, 8, 15, 0) 70%);
     }
+    #scannerView {
+      background: #f3f6fb;
+      color: #1f2937;
+    }
+    #scannerView .bg-cyber-950 { background-color: #f8fafc; }
+    #scannerView .bg-cyber-900,
+    #scannerView .bg-cyber-850 { background-color: #ffffff; }
+    #scannerView .bg-cyber-800 { background-color: #f8fafc; }
+    #scannerView .bg-cyber-750 { background-color: #eef2f8; }
+    #scannerView .border-cyber-750,
+    #scannerView .border-cyber-800 { border-color: #e5eaf2; }
+    #scannerView .border-cyber-700 { border-color: #dce3ee; }
+    #scannerView .text-white { color: #1f2937; }
+    #scannerView .text-slate-200 { color: #374151; }
+    #scannerView .text-slate-300 { color: #475569; }
+    #scannerView .text-slate-400 { color: #64748b; }
+    #scannerView .text-slate-500 { color: #7b8798; }
+    #scannerView .text-cyan-300,
+    #scannerView .text-cyan-400,
+    #scannerView [class~="text-cyan-400/90"],
+    #scannerView .text-blue-400 { color: #1d4ed8; }
+    #scannerView .text-red-300,
+    #scannerView .text-red-400 { color: #b91c1c; }
+    #scannerView .text-amber-300,
+    #scannerView .text-amber-400 { color: #b45309; }
+    #scannerView .text-yellow-300,
+    #scannerView .text-yellow-400 { color: #a16207; }
+    #scannerView .text-emerald-300,
+    #scannerView .text-emerald-400 { color: #047857; }
+    #scannerView .text-purple-300,
+    #scannerView .text-purple-400 { color: #7e22ce; }
+    #scannerView button.text-white,
+    #scannerView button .text-white { color: #ffffff; }
+    #scannerView [class~="bg-cyber-900/80"],
+    #scannerView [class~="bg-cyber-900/60"],
+    #scannerView [class~="bg-cyber-950/30"] { background-color: #ffffff; }
+    #scannerView [class~="border-cyber-700/80"],
+    #scannerView [class~="border-cyber-700/70"],
+    #scannerView [class~="border-cyber-700/60"] { border-color: #e2e8f0; }
+    #scannerView [class~="bg-red-950/30"],
+    #scannerView [class~="bg-red-950/40"] { background-color: #fff1f2; }
+    #scannerView [class~="bg-amber-950/30"],
+    #scannerView [class~="bg-amber-950/40"] { background-color: #fffbeb; }
+    #scannerView [class~="bg-yellow-950/20"],
+    #scannerView [class~="bg-yellow-950/40"] { background-color: #fefce8; }
+    #scannerView [class~="bg-blue-950/20"],
+    #scannerView [class~="bg-blue-950/40"] { background-color: #eff6ff; }
+    #scannerView [class~="bg-emerald-950/40"],
+    #scannerView .bg-emerald-950 { background-color: #ecfdf5; }
+    #scannerView [class~="bg-slate-900/50"] { background-color: #f1f5f9; }
+    #scannerView [class~="bg-red-950/60"] { background-color: #fff1f2; }
+    #scannerView [class~="bg-amber-950/60"] { background-color: #fffbeb; }
+    #scannerView [class~="bg-yellow-950/60"] { background-color: #fefce8; }
+    #scannerView [class~="bg-blue-950/60"] { background-color: #eff6ff; }
+    #scannerView .bg-slate-800 { background-color: #f1f5f9; }
+    #scannerView [class~="border-red-800"] { border-color: #fecdd3; }
+    #scannerView [class~="border-amber-800"] { border-color: #fde68a; }
+    #scannerView [class~="border-yellow-800"] { border-color: #fef08a; }
+    #scannerView [class~="border-blue-800"] { border-color: #bfdbfe; }
+    #scannerView .border-slate-700 { border-color: #cbd5e1; }
+    #scannerView .shadow-2xl,
+    #scannerView .shadow-xl,
+    #scannerView .shadow-lg { box-shadow: 0 2px 8px rgba(31, 41, 55, 0.06); }
+    #scannerView .glow-cyan { box-shadow: 0 4px 14px rgba(31, 41, 55, 0.08); }
+    .scanner-sidebar {
+      background: linear-gradient(160deg, #2872d8, #1758b6);
+      color: #ffffff;
+    }
+    .scanner-sidebar button {
+      color: rgba(255, 255, 255, 0.82);
+      text-align: left;
+      transition: background-color 150ms ease, color 150ms ease;
+    }
+    .scanner-sidebar button:hover,
+    .scanner-sidebar button[aria-current="page"] {
+      background: rgba(255, 255, 255, 0.18);
+      color: #ffffff;
+    }
   </style>
 </head>
 <body class="min-h-screen flex flex-col custom-scrollbar overflow-x-hidden">
@@ -368,7 +446,56 @@
   <!-- ========================================================================= -->
   <!-- VIEW 2: INTERACTIVE SECURITY SCANNER DASHBOARD                            -->
   <!-- ========================================================================= -->
-  <div id="scannerView" class="hidden flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+  <div id="scannerView" class="hidden flex-grow w-full">
+    <div class="mx-auto max-w-[1500px] grid grid-cols-1 lg:grid-cols-[220px_minmax(0,1fr)] gap-5 px-4 sm:px-6 lg:px-8 py-6">
+      <aside class="scanner-sidebar rounded-2xl p-3 lg:sticky lg:top-24 lg:self-start">
+        <p class="px-3 py-2 text-[10px] font-bold tracking-[0.18em] text-white/70">WORKSPACE</p>
+        <nav class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-1 gap-1" aria-label="Security console">
+          <button id="sidebarOverviewBtn" type="button" aria-current="page" onclick="navigateDashboardOverview()" class="rounded-lg px-3 py-2.5 text-sm font-semibold">Overview</button>
+          <button id="sidebarWebScanBtn" type="button" onclick="openScannerMode('web')" class="rounded-lg px-3 py-2.5 text-sm font-medium">Website scan</button>
+          <button id="sidebarCodeScanBtn" type="button" onclick="openScannerMode('code')" class="rounded-lg px-3 py-2.5 text-sm font-medium">Codebase scan</button>
+          <button id="sidebarHistoryBtn" type="button" onclick="openAuditHistory()" class="rounded-lg px-3 py-2.5 text-sm font-medium">Audit history</button>
+          <button type="button" onclick="navigateView('briefing')" class="rounded-lg px-3 py-2.5 text-sm font-medium">Mission briefing</button>
+        </nav>
+      </aside>
+
+      <main id="scannerMainContent" class="min-w-0 space-y-6">
+        <section id="dashboardOverview" class="space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
+            <div>
+              <p class="text-xs font-semibold uppercase tracking-[0.16em] text-blue-600">Security overview</p>
+              <h1 class="mt-1 text-2xl sm:text-3xl font-bold text-white">Welcome back, <span id="dashboardUserName">Auditor</span></h1>
+              <p class="mt-1 text-sm text-slate-400">Your audits at a glance. Start a passive security review whenever you're ready.</p>
+            </div>
+            <div class="inline-flex items-center gap-2 self-start sm:self-auto rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600">
+              <span class="h-2 w-2 rounded-full bg-emerald-500"></span>
+              Passive checks only
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+            <article class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+              <p class="text-xs font-medium text-slate-500">Saved audits</p>
+              <p id="dashboardAuditCount" class="mt-2 text-2xl font-bold text-blue-600">0</p>
+              <p class="mt-1 text-xs text-slate-400">Reports in your history</p>
+            </article>
+            <article class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+              <p class="text-xs font-medium text-slate-500">Findings</p>
+              <p id="dashboardFindingCount" class="mt-2 text-2xl font-bold text-slate-800">0</p>
+              <p class="mt-1 text-xs text-slate-400">Across saved audits</p>
+            </article>
+            <article class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+              <p class="text-xs font-medium text-slate-500">Critical findings</p>
+              <p id="dashboardCriticalCount" class="mt-2 text-2xl font-bold text-rose-600">0</p>
+              <p class="mt-1 text-xs text-slate-400">Across saved audits</p>
+            </article>
+            <article class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+              <p class="text-xs font-medium text-slate-500">Most recent target</p>
+              <p id="dashboardLatestTarget" class="mt-2 truncate text-sm font-semibold text-slate-800">No audits yet</p>
+              <p id="dashboardLatestType" class="mt-1 text-xs text-slate-400">Run your first audit</p>
+            </article>
+          </div>
+        </section>
 
     <section id="adminActivityPanel" class="hidden bg-cyber-900 border border-amber-700/70 rounded-2xl p-5 space-y-4">
       <div class="flex items-center justify-between">
@@ -416,9 +543,7 @@
     </div>
 
     <!-- Scanner Control Deck -->
-    <section class="bg-cyber-850 border border-cyber-700/80 rounded-2xl p-6 sm:p-8 shadow-2xl relative overflow-hidden">
-      <div class="absolute -top-24 -right-24 w-96 h-96 bg-cyan-500/10 rounded-full blur-3xl pointer-events-none"></div>
-      <div class="absolute -bottom-24 -left-24 w-96 h-96 bg-blue-600/10 rounded-full blur-3xl pointer-events-none"></div>
+    <section id="scannerControlDeck" class="bg-cyber-850 border border-cyber-700/80 rounded-2xl p-6 sm:p-8 shadow-2xl relative overflow-hidden">
 
       <!-- Mode Selector Tabs -->
       <div class="flex items-center space-x-2 border-b border-cyber-700 pb-4 mb-6">
@@ -679,6 +804,8 @@
       </div>
     </section>
 
+      </main>
+    </div>
   </div>
 
   <!-- Google Auth Modal -->
@@ -829,6 +956,29 @@
       }
     }
 
+    function setActiveDashboardNavigation(activeId) {
+      ['sidebarOverviewBtn', 'sidebarWebScanBtn', 'sidebarCodeScanBtn', 'sidebarHistoryBtn'].forEach(id => {
+        const button = document.getElementById(id);
+        if (id === activeId) button.setAttribute('aria-current', 'page');
+        else button.removeAttribute('aria-current');
+      });
+    }
+
+    function navigateDashboardOverview() {
+      setActiveDashboardNavigation('sidebarOverviewBtn');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function openScannerMode(mode) {
+      switchScanMode(mode);
+      document.getElementById('scannerControlDeck').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    function openAuditHistory() {
+      setActiveDashboardNavigation('sidebarHistoryBtn');
+      toggleHistoryDrawer();
+    }
+
     // -------------------------------------------------------------------------
     // Authentication & Google Sign-In
     // -------------------------------------------------------------------------
@@ -852,8 +1002,10 @@
       document.getElementById('authNavContainer').classList.remove('hidden');
       document.getElementById('navScannerLockBadge').classList.add('hidden');
 
-      document.getElementById('userNameTxt').textContent = user.name || user.email.split('@')[0];
+      const displayName = user.name || user.email.split('@')[0];
+      document.getElementById('userNameTxt').textContent = displayName;
       document.getElementById('userEmailTxt').textContent = user.email;
+      document.getElementById('dashboardUserName').textContent = displayName;
       if (user.picture) {
         document.getElementById('userAvatarImg').src = user.picture;
       }
@@ -984,6 +1136,7 @@
     // -------------------------------------------------------------------------
     function switchScanMode(mode) {
       currentScanMode = mode;
+      setActiveDashboardNavigation(mode === 'web' ? 'sidebarWebScanBtn' : 'sidebarCodeScanBtn');
       const webBtn = document.getElementById('tabWebBtn');
       const codeBtn = document.getElementById('tabCodeBtn');
       const webPane = document.getElementById('webScanPane');
@@ -1314,7 +1467,7 @@
             ` : ''}
 
             <!-- Recommendation & Fix -->
-            <div class="bg-gradient-to-r from-emerald-950/30 to-cyber-900 border border-emerald-900/60 rounded-xl p-4">
+            <div class="bg-white border border-slate-200 rounded-xl p-4">
               <div class="flex items-center justify-between mb-1.5">
                 <span class="text-xs font-semibold text-emerald-400 flex items-center space-x-1.5">
                   <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -1448,8 +1601,25 @@
       showToast('Scan history cleared.');
     }
 
+    function updateDashboardOverview() {
+      const findingCount = scanHistory.reduce((total, item) => total + (item.summary.total_findings || 0), 0);
+      const criticalCount = scanHistory.reduce((total, item) => {
+        return total + ((item.summary.by_severity || {}).critical || 0);
+      }, 0);
+      const latest = scanHistory[0];
+
+      document.getElementById('dashboardAuditCount').textContent = scanHistory.length;
+      document.getElementById('dashboardFindingCount').textContent = findingCount;
+      document.getElementById('dashboardCriticalCount').textContent = criticalCount;
+      document.getElementById('dashboardLatestTarget').textContent = latest ? latest.summary.target_path : 'No audits yet';
+      document.getElementById('dashboardLatestType').textContent = latest
+        ? `${latest.summary.scan_type || 'Audit'} report`
+        : 'Run your first audit';
+    }
+
     function updateHistoryUI() {
       document.getElementById('historyCount').textContent = scanHistory.length;
+      updateDashboardOverview();
       const list = document.getElementById('historyList');
       if (scanHistory.length === 0) {
         list.innerHTML = `<p class="text-xs text-slate-500 text-center py-8">No previous audits stored.</p>`;
