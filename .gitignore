@@ -7,3 +7,6 @@ venv/
 dist/
 build/
 .pytest_cache/
+warden.sqlite3
+warden.sqlite3-shm
+warden.sqlite3-wal

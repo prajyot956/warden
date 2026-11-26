@@ -28,10 +28,18 @@ import requests
 
 from warden.models import Finding, ScanReport, ScanSummary, Severity
 from warden.scanner.aggregator import aggregate, severity_counts
-from warden.scanner.llm_reviewer import GROQ_API_URL, _chunk, _extract_json_array, _get_api_key
+from warden.scanner.llm_reviewer import (
+    GROQ_API_URL,
+    LLMReviewError,
+    _chunk,
+    _extract_json_array,
+    _get_api_key,
+)
+from warden.scanner.safe_target import UnsafeTargetError, validate_public_url
 
 DEFAULT_TIMEOUT = 8.0
 USER_AGENT = "Warden-Security-Auditor/0.1 (+https://github.com/warden/warden; passive security review)"
+MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 
 WEB_LLM_SYSTEM_PROMPT = """You are a senior web application security auditor reviewing a website's passive security scan results.
 
@@ -76,6 +84,48 @@ def _normalize_url(raw_url: str) -> str:
     if not url.startswith("http://") and not url.startswith("https://"):
         url = "https://" + url
     return url
+
+
+def _safe_get(url: str, **kwargs: Any) -> requests.Response:
+    """Fetch one public URL without following unvalidated redirects."""
+    validate_public_url(url)
+    headers = kwargs.pop("headers", {"User-Agent": USER_AGENT})
+    timeout = kwargs.pop("timeout", DEFAULT_TIMEOUT)
+    response = requests.get(
+        url,
+        timeout=timeout,
+        headers=headers,
+        stream=True,
+        allow_redirects=False,
+        **kwargs,
+    )
+    content = bytearray()
+    for chunk in response.iter_content(chunk_size=64 * 1024):
+        remaining = MAX_RESPONSE_BYTES - len(content)
+        if remaining <= 0:
+            break
+        content.extend(chunk[:remaining])
+        if len(chunk) > remaining:
+            break
+    response._content = bytes(content)
+    response._content_consumed = True
+    response.close()
+    return response
+
+
+def _get_following_public_redirects(url: str) -> requests.Response:
+    current_url = url
+    for _ in range(6):
+        response = _safe_get(current_url)
+        if response.status_code not in (301, 302, 303, 307, 308):
+            return response
+        location = response.headers.get("Location")
+        if not location:
+            return response
+        next_url = urllib.parse.urljoin(current_url, location)
+        validate_public_url(next_url)
+        current_url = next_url
+    raise UnsafeTargetError("The target redirected too many times.")
 
 
 def _check_tls_cert(hostname: str, port: int = 443) -> tuple[dict[str, Any], list[Finding]]:
@@ -174,11 +224,8 @@ def _check_http_to_https_redirect(parsed_url: urllib.parse.ParseResult) -> list[
     findings: list[Finding] = []
     http_url = f"http://{parsed_url.netloc}{parsed_url.path or '/'}"
     try:
-        r = requests.get(
+        r = _safe_get(
             http_url,
-            timeout=DEFAULT_TIMEOUT,
-            allow_redirects=False,
-            headers={"User-Agent": USER_AGENT},
         )
         location = r.headers.get("Location", "")
         if r.status_code in (301, 302, 307, 308) and location.startswith("https://"):
@@ -637,7 +684,7 @@ def _probe_passive_endpoints(base_url: str) -> tuple[int, list[Finding], dict[st
     probed_count = 1
     robots_url = f"{origin}/robots.txt"
     try:
-        r = requests.get(robots_url, timeout=DEFAULT_TIMEOUT, headers={"User-Agent": USER_AGENT})
+        r = _safe_get(robots_url)
         if r.status_code == 200 and "text" in r.headers.get("Content-Type", ""):
             meta["robots_txt_found"] = True
             lines = r.text.splitlines()
@@ -669,7 +716,7 @@ def _probe_passive_endpoints(base_url: str) -> tuple[int, list[Finding], dict[st
     probed_count += 1
     sec_txt_url = f"{origin}/.well-known/security.txt"
     try:
-        r = requests.get(sec_txt_url, timeout=DEFAULT_TIMEOUT, headers={"User-Agent": USER_AGENT})
+        r = _safe_get(sec_txt_url)
         if r.status_code == 200 and ("Contact:" in r.text or "contact:" in r.text):
             meta["security_txt_present"] = True
         else:
@@ -692,7 +739,7 @@ def _probe_passive_endpoints(base_url: str) -> tuple[int, list[Finding], dict[st
     probed_count += 1
     git_url = f"{origin}/.git/HEAD"
     try:
-        r = requests.get(git_url, timeout=DEFAULT_TIMEOUT, headers={"User-Agent": USER_AGENT})
+        r = _safe_get(git_url)
         if r.status_code == 200 and r.text.strip().startswith("ref: refs/"):
             findings.append(Finding(
                 id="web:exposed-git-repository",
@@ -713,7 +760,7 @@ def _probe_passive_endpoints(base_url: str) -> tuple[int, list[Finding], dict[st
     probed_count += 1
     env_url = f"{origin}/.env"
     try:
-        r = requests.get(env_url, timeout=DEFAULT_TIMEOUT, headers={"User-Agent": USER_AGENT})
+        r = _safe_get(env_url)
         if r.status_code == 200 and re.search(r'(DB_|DATABASE_|SECRET_|APP_KEY|API_KEY|PASSWORD|TOKEN)=', r.text):
             findings.append(Finding(
                 id="web:exposed-env-file",
@@ -774,6 +821,7 @@ def _run_web_llm_review(
 
     models_to_try = [model] + [m for m in ("openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b", "llama-3.3-70b-versatile") if m != model]
 
+    last_error = "No configured model was available."
     for m in models_to_try:
         payload = {
             "model": m,
@@ -786,8 +834,10 @@ def _run_web_llm_review(
         try:
             resp = requests.post(GROQ_API_URL, headers=headers_req, json=payload, timeout=25.0)
             if resp.status_code == 404:
+                last_error = f"Model {m} was not available."
                 continue
             if resp.status_code != 200:
+                last_error = f"Provider returned HTTP {resp.status_code}."
                 continue
             data = resp.json()
             raw_content = data["choices"][0]["message"]["content"]
@@ -808,12 +858,13 @@ def _run_web_llm_review(
                         source="llm",
                         confidence=float(item.get("confidence", 0.85)),
                     ))
-                except Exception:
-                    continue
+                except (KeyError, TypeError, ValueError) as exc:
+                    raise LLMReviewError("LLM response contained invalid web finding data.") from exc
             return findings
-        except Exception:
+        except requests.RequestException as exc:
+            last_error = f"Provider request failed ({type(exc).__name__})."
             continue
-    return []
+    raise LLMReviewError(f"Web LLM review failed: {last_error}")
 
 
 def audit_website(
@@ -825,8 +876,9 @@ def audit_website(
     """Run a comprehensive passive security audit of a website."""
     start_time = time.monotonic()
     normalized_url = _normalize_url(target_url)
+    validate_public_url(normalized_url)
     parsed = urllib.parse.urlparse(normalized_url)
-    hostname = parsed.netloc.split(":")[0]
+    hostname = parsed.hostname or ""
 
     all_findings: list[Finding] = []
     files_scanned = 1
@@ -847,12 +899,7 @@ def audit_website(
     if on_progress:
         on_progress(3, 6, f"Fetching {normalized_url} and analyzing HTTP response headers")
     try:
-        response = requests.get(
-            normalized_url,
-            timeout=DEFAULT_TIMEOUT,
-            headers={"User-Agent": USER_AGENT},
-            allow_redirects=True,
-        )
+        response = _get_following_public_redirects(normalized_url)
         status_code = response.status_code
         resp_headers = dict(response.headers)
         html_content = response.text
@@ -873,7 +920,7 @@ def audit_website(
         )
         all_findings.append(err_finding)
         summary = ScanSummary(
-            scan_id=str(uuid.uuid4())[:8],
+            scan_id=str(uuid.uuid4()),
             target_path=normalized_url,
             files_scanned=files_scanned,
             files_skipped=0,
@@ -916,15 +963,25 @@ def audit_website(
                 model=model,
             )
             all_findings.extend(llm_findings)
-        except Exception:
-            pass
+        except Exception as error:
+            all_findings.append(Finding(
+                id="llm:web-review-incomplete",
+                title="Contextual Web Review Unavailable",
+                description=f"The deterministic website checks completed, but contextual review failed ({type(error).__name__}).",
+                severity=Severity.INFO,
+                category="review",
+                file_path=normalized_url,
+                recommendation="Check GROQ_API_KEY, provider availability, and network access, then rerun the audit.",
+                source="llm",
+                confidence=1.0,
+            ))
 
     # Deduplicate and rank
     deduped = aggregate(all_findings)
     duration = time.monotonic() - start_time
 
     summary = ScanSummary(
-        scan_id=str(uuid.uuid4())[:8],
+        scan_id=str(uuid.uuid4()),
         target_path=normalized_url,
         files_scanned=files_scanned,
         files_skipped=0,

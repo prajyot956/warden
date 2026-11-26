@@ -3,17 +3,17 @@
 from __future__ import annotations
 
 import os
+import secrets
 import time
 import uuid
-from typing import Any, Optional
+from typing import Optional
 
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token
 from pydantic import BaseModel
 
-# In-memory session store: token -> session dict
-# For production clusters, back with Redis or database.
-_SESSIONS: dict[str, dict[str, Any]] = {}
+from warden import storage
+
 SESSION_COOKIE_NAME = "warden_session"
 SESSION_TTL_SECONDS = 60 * 60 * 24 * 7  # 7 days
 
@@ -25,6 +25,7 @@ class UserProfile(BaseModel):
     picture: Optional[str] = None
     email_verified: bool = True
     provider: str = "google"
+    role: str = "user"
 
 
 class AuthStatusResponse(BaseModel):
@@ -42,59 +43,76 @@ def get_google_client_id() -> str:
     return os.environ.get("GOOGLE_CLIENT_ID", "").strip()
 
 
+def get_admin_emails() -> set[str]:
+    """Return normalized Google email addresses allowed to administer Warden."""
+    return {
+        email.strip().lower()
+        for email in os.environ.get("WARDEN_ADMIN_EMAILS", "").split(",")
+        if email.strip()
+    }
+
+
 def verify_google_credential(credential: str) -> UserProfile:
     """Verify Google ID token (JWT) using Google's public certificates."""
+    client_id = get_google_client_id()
+    if not client_id:
+        raise ValueError("Google sign-in is not configured.")
     req = google_requests.Request()
-    client_id = get_google_client_id() or None
 
     # verify_oauth2_token validates the signature against Google certs,
     # expiration timestamp, and client_id (audience) if specified.
     id_info = id_token.verify_oauth2_token(credential, req, client_id)
 
-    # Ensure email is present
     email = id_info.get("email")
     if not email:
         raise ValueError("Google token did not contain an email address.")
+    if id_info.get("email_verified") is not True:
+        raise ValueError("Google account email is not verified.")
 
     user = UserProfile(
         id=id_info.get("sub", str(uuid.uuid4())),
         email=email,
         name=id_info.get("name", email.split("@")[0]),
         picture=id_info.get("picture"),
-        email_verified=id_info.get("email_verified", True),
+        email_verified=True,
         provider="google",
+        role="admin" if email.lower() in get_admin_emails() else "user",
     )
     return user
 
 
 def create_session(user: UserProfile) -> str:
     """Create a new authenticated session token."""
-    token = uuid.uuid4().hex + uuid.uuid4().hex
-    _SESSIONS[token] = {
-        "user": user.model_dump(),
-        "created_at": time.time(),
-        "expires_at": time.time() + SESSION_TTL_SECONDS,
-    }
+    token = secrets.token_urlsafe(32)
+    storage.create_session(
+        token=token,
+        user=user.model_dump(),
+        role=user.role,
+        expires_at=time.time() + SESSION_TTL_SECONDS,
+    )
     return token
 
 
 def get_session_user(token: Optional[str]) -> Optional[UserProfile]:
     """Retrieve and validate session user from token."""
-    if not token or token not in _SESSIONS:
+    session = storage.get_session(token)
+    if not session:
         return None
 
-    session = _SESSIONS[token]
-    if time.time() > session["expires_at"]:
-        del _SESSIONS[token]
-        return None
-
-    return UserProfile(**session["user"])
+    current_role = (
+        "admin"
+        if session["provider"] == "google" and session["email"].lower() in get_admin_emails()
+        else "user"
+    )
+    if session["role"] != current_role:
+        storage.update_user_role(session["id"], current_role)
+        session["role"] = current_role
+    return UserProfile(**session)
 
 
 def revoke_session(token: Optional[str]) -> None:
     """Remove session from store."""
-    if token and token in _SESSIONS:
-        del _SESSIONS[token]
+    storage.revoke_session(token)
 
 
 def create_demo_session(
@@ -109,7 +127,8 @@ def create_demo_session(
         name=name,
         picture=picture,
         email_verified=True,
-        provider="google-demo",
+        provider="demo",
+        role="user",
     )
     token = create_session(user)
     return token, user

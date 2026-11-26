@@ -71,6 +71,27 @@ From the dashboard:
 - **Scan Codebase**: Drag-and-drop a zipped repository or config directory.
 - Filter findings by severity (Critical, High, Medium, Low, Info) or search keywords.
 - View copyable remediation code and export reports in Markdown or JSON.
+- Sign in with Google or use the demo account before opening the Security Console.
+- Configure `WARDEN_ADMIN_EMAILS` with comma-separated Google emails to grant admin access.
+  Admins can view registered users and sign-in/scan activity; demo accounts are always regular users.
+
+For Google sign-in, set `GOOGLE_CLIENT_ID` to a Web OAuth client ID and add the exact
+application origins (for example `http://localhost:8000` and the production HTTPS origin) under
+**Authorized JavaScript origins** in Google Cloud Console. The app uses Google's popup flow and
+sets `Cross-Origin-Opener-Policy: same-origin-allow-popups` so the popup can complete.
+
+The web/API scan routes require an authenticated session. Website scans reject private/reserved
+network destinations and non-standard ports. Zip uploads are limited to 20 MB, 100 MB expanded,
+and 2,000 archive entries. Configure outbound network egress controls in production as defense
+in depth against DNS rebinding.
+
+The browser policy is still CSP-Report-Only because the dashboard uses inline event handlers and
+CDN-loaded assets. Enforcing CSP requires migrating those handlers/assets first; report-only mode
+does not block script execution.
+
+Warden stores users, hashed session tokens, reports, and activity in SQLite. Set
+`WARDEN_DB_PATH` to a persistent mounted volume for deployments; the default local database
+file is not suitable for ephemeral hosting or multiple app instances.
 
 ## CLI Usage
 
@@ -106,7 +127,7 @@ uvicorn warden.main:app --reload
 ```
 
 ```bash
-# Zip your project, then:
+# Sign in through the web UI first so the browser has a session cookie, then:
 curl -X POST "http://localhost:8000/scan?use_llm=true" \
   -F "file=@project.zip" | jq
 
@@ -131,6 +152,14 @@ warden/
     aggregator.py           Dedup + severity sort
 ```
 
+## Roles and activity
+
+Google accounts listed in `WARDEN_ADMIN_EMAILS` receive the admin role after Google verifies
+their identity and email. All other Google accounts and the demo login have normal-user access.
+The admin panel lists users and activity metadata (sign-ins, sign-outs, and scan target/type/result
+counts); uploaded source contents are not included in the activity log. All accounts, including
+admins, can access only their own stored reports.
+
 ## Extending it
 
 - Add a new static rule: append a `Rule(...)` entry to `warden/scanner/static_rules.py`.
@@ -138,8 +167,8 @@ warden/
   OpenAI-compatible `/chat/completions` endpoint over plain HTTP — point
   `GROQ_API_URL` at a different OpenAI-compatible endpoint and it works
   the same way.
-- Persist reports somewhere other than memory: replace the `_REPORTS` dict
-  in `warden/main.py` with a real datastore.
+- For multi-instance production deployments, replace the local SQLite persistence in
+  `warden/storage.py` with a shared database and configure network-level egress controls for scans.
 
 ## Security & responsible use
 

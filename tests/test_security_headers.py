@@ -1,7 +1,18 @@
 """Automated test suite verifying hardened HTTP security configuration in Warden."""
 
+import os
+import tempfile
+import zipfile
+from pathlib import Path
+
 from fastapi.testclient import TestClient
+from warden import storage
+from warden.auth import UserProfile, create_session
 from warden.main import app
+from warden.models import Finding, ScanReport, ScanSummary, Severity
+from warden.scanner.aggregator import aggregate
+from warden.scanner.safe_target import UnsafeTargetError, validate_public_url
+from warden.main import _safe_extract
 
 client = TestClient(app, base_url="http://testserver")
 
@@ -53,9 +64,9 @@ def test_permissions_policy():
 
 
 def test_cross_origin_opener_policy():
-    """Verify COOP header is set to same-origin."""
+    """Verify COOP allows trusted authentication popups."""
     response = client.get("/health")
-    assert response.headers.get("cross-origin-opener-policy") == "same-origin"
+    assert response.headers.get("cross-origin-opener-policy") == "same-origin-allow-popups"
 
 
 def test_server_and_x_powered_by_stripped():
@@ -117,6 +128,128 @@ def test_robots_txt_no_private_paths():
         assert f"disallow: {sensitive}" not in body
 
 
+def test_scan_api_requires_authentication():
+    response = client.post("/scan/web", json={"url": "https://example.com", "use_llm": False})
+    assert response.status_code == 401
+    assert client.get("/reports").status_code == 401
+    upload_response = client.post(
+        "/scan",
+        files={"file": ("sample.zip", b"not-a-zip", "application/zip")},
+    )
+    assert upload_response.status_code == 401
+    assert upload_response.headers.get("strict-transport-security") == "max-age=31536000; includeSubDomains"
+    oversized = client.post(
+        "/scan",
+        headers={"content-length": str(21 * 1024 * 1024)},
+    )
+    assert oversized.status_code == 413
+
+
+def test_admin_activity_requires_allowlisted_role():
+    old_db_path = os.environ.get("WARDEN_DB_PATH")
+    old_admin_emails = os.environ.get("WARDEN_ADMIN_EMAILS")
+    with tempfile.TemporaryDirectory() as temp_dir:
+        os.environ["WARDEN_DB_PATH"] = str(Path(temp_dir) / "test.sqlite3")
+        os.environ["WARDEN_ADMIN_EMAILS"] = "admin@example.com"
+        try:
+            secure_client = TestClient(app, base_url="https://testserver")
+            login = secure_client.post("/auth/demo")
+            assert login.status_code == 200
+            assert login.json()["user"]["role"] == "user"
+            assert secure_client.get("/admin/activity").status_code == 403
+            owner_id = secure_client.get("/auth/me").json()["user"]["id"]
+            report = ScanReport(
+                summary=ScanSummary(
+                    scan_id="test-report",
+                    target_path="test-target",
+                    files_scanned=1,
+                    files_skipped=0,
+                    total_findings=0,
+                    by_severity={"critical": 0, "high": 0, "medium": 0, "low": 0, "info": 0},
+                    duration_seconds=0.1,
+                ),
+                findings=[],
+            )
+            storage.save_report(report, owner_id)
+            assert secure_client.get("/report/test-report").status_code == 200
+
+            other_user = UserProfile(
+                id="regular-google",
+                email="member@example.com",
+                name="Member",
+                provider="google",
+            )
+            other_token = create_session(other_user)
+            other_client = TestClient(app, base_url="https://testserver")
+            other_client.cookies.set("warden_session", other_token)
+            assert other_client.get("/report/test-report").status_code == 404
+
+            admin = UserProfile(
+                id="google-admin",
+                email="admin@example.com",
+                name="Admin",
+                provider="google",
+                role="admin",
+            )
+            token = create_session(admin)
+            admin_client = TestClient(app, base_url="https://testserver")
+            admin_client.cookies.set("warden_session", token)
+            assert admin_client.get("/admin/activity").status_code == 200
+            assert admin_client.get("/admin/users").json()
+            assert admin_client.get("/report/test-report").status_code == 404
+        finally:
+            if old_db_path is None:
+                os.environ.pop("WARDEN_DB_PATH", None)
+            else:
+                os.environ["WARDEN_DB_PATH"] = old_db_path
+            if old_admin_emails is None:
+                os.environ.pop("WARDEN_ADMIN_EMAILS", None)
+            else:
+                os.environ["WARDEN_ADMIN_EMAILS"] = old_admin_emails
+
+
+def test_private_web_targets_are_rejected():
+    try:
+        validate_public_url("http://127.0.0.1/")
+    except UnsafeTargetError:
+        pass
+    else:
+        raise AssertionError("Loopback scan target should be rejected.")
+
+
+def test_zip_slip_archive_is_rejected():
+    with tempfile.TemporaryDirectory() as temp_dir:
+        zip_path = Path(temp_dir) / "unsafe.zip"
+        destination = Path(temp_dir) / "extract"
+        destination.mkdir()
+        with zipfile.ZipFile(zip_path, "w") as archive:
+            archive.writestr("../escaped.txt", "unsafe")
+        try:
+            with zipfile.ZipFile(zip_path) as archive:
+                _safe_extract(archive, str(destination))
+        except Exception as exc:
+            assert getattr(exc, "status_code", None) == 400
+        else:
+            raise AssertionError("Zip traversal archive should be rejected.")
+
+
+def test_aggregator_deduplicates_file_level_findings_without_merging_distinct_issues():
+    first = Finding(
+        id="llm:one",
+        title="Missing authentication",
+        description="No line location.",
+        severity=Severity.HIGH,
+        category="auth",
+        file_path="config.yaml",
+        recommendation="Require authentication.",
+        source="llm",
+        confidence=0.9,
+    )
+    duplicate = first.model_copy(update={"id": "llm:two", "confidence": 0.7})
+    distinct = first.model_copy(update={"id": "llm:three", "title": "Weak authorization"})
+    assert aggregate([first, duplicate, distinct]) == [first, distinct]
+
+
 if __name__ == "__main__":
     import sys
     if sys.platform == "win32" and hasattr(sys.stdout, "reconfigure"):
@@ -133,6 +266,11 @@ if __name__ == "__main__":
         test_http_to_https_301_redirect,
         test_cookie_security_attributes,
         test_robots_txt_no_private_paths,
+        test_scan_api_requires_authentication,
+        test_admin_activity_requires_allowlisted_role,
+        test_private_web_targets_are_rejected,
+        test_zip_slip_archive_is_rejected,
+        test_aggregator_deduplicates_file_level_findings_without_merging_distinct_issues,
     ]
     passed = 0
     for test in tests:

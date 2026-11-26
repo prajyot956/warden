@@ -67,8 +67,13 @@ def walk_target(root: str, max_files: int = 400) -> WalkResult:
     skipped_too_large = 0
     skipped_binary = 0
 
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d not in EXCLUDED_DIRS and not d.startswith(".git")]
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        dirnames[:] = [
+            d for d in dirnames
+            if d not in EXCLUDED_DIRS
+            and not d.startswith(".git")
+            and not os.path.islink(os.path.join(dirpath, d))
+        ]
 
         for filename in filenames:
             if len(files) >= max_files:
@@ -78,6 +83,8 @@ def walk_target(root: str, max_files: int = 400) -> WalkResult:
                 continue
 
             full_path = os.path.join(dirpath, filename)
+            if os.path.islink(full_path):
+                continue
             try:
                 size = os.path.getsize(full_path)
             except OSError:

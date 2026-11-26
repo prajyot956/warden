@@ -51,10 +51,25 @@ def run_audit(
                 llm_errors.append(f"{candidate.relative_path}: {e}")
 
     deduped = aggregate(all_findings)
+    if llm_errors:
+        all_findings.append(
+            Finding(
+                id="llm:review-incomplete",
+                title="Contextual LLM Review Incomplete",
+                description=f"LLM review failed for {len(llm_errors)} of {total} scanned files. Static checks completed.",
+                severity="info",
+                category="review",
+                file_path=target_path,
+                recommendation="Check GROQ_API_KEY, provider availability, and network access, then rerun the audit.",
+                source="llm",
+                confidence=1.0,
+            )
+        )
+        deduped = aggregate(all_findings)
     duration = time.monotonic() - start
 
     summary = ScanSummary(
-        scan_id=str(uuid.uuid4())[:8],
+        scan_id=str(uuid.uuid4()),
         target_path=target_path,
         files_scanned=total,
         files_skipped=walk_result.skipped_too_large + walk_result.skipped_binary,

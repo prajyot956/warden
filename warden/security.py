@@ -82,7 +82,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         # (6) Cross-Origin-Opener-Policy: same-origin
         # Note: If Google OAuth popups are blocked by your browser environment,
         # adjust to 'same-origin-allow-popups'.
-        response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+        response.headers["Cross-Origin-Opener-Policy"] = "same-origin-allow-popups"
 
         # (7) Remove or genericize Server / X-Powered-By
         if "server" in response.headers:

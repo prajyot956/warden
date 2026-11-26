@@ -370,6 +370,26 @@
   <!-- ========================================================================= -->
   <div id="scannerView" class="hidden flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
 
+    <section id="adminActivityPanel" class="hidden bg-cyber-900 border border-amber-700/70 rounded-2xl p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-sm font-bold text-amber-300">Administrator Activity</h2>
+          <p class="text-xs text-slate-400 mt-1">Sign-ins and scan metadata for Warden users.</p>
+        </div>
+        <button onclick="loadAdminDashboard()" class="px-3 py-1.5 rounded-lg bg-cyber-800 border border-cyber-700 text-xs text-slate-200">Refresh</button>
+      </div>
+      <div class="grid md:grid-cols-3 gap-4">
+        <div class="bg-cyber-950 rounded-xl p-3">
+          <h3 class="text-xs font-semibold text-slate-300 mb-2">Users</h3>
+          <div id="adminUsersList" class="space-y-2 text-xs text-slate-400"></div>
+        </div>
+        <div class="md:col-span-2 bg-cyber-950 rounded-xl p-3">
+          <h3 class="text-xs font-semibold text-slate-300 mb-2">Recent Activity</h3>
+          <div id="adminActivityList" class="space-y-2 max-h-56 overflow-y-auto custom-scrollbar text-xs text-slate-400"></div>
+        </div>
+      </div>
+    </section>
+
     <!-- Top Banner with Back to Briefing link & Active User Info -->
     <div class="flex items-center justify-between bg-cyber-900 border border-cyber-750 px-5 py-3 rounded-2xl text-xs">
       <button onclick="navigateView('briefing')" class="text-cyan-400 hover:text-cyan-300 font-semibold flex items-center space-x-1.5 transition">
@@ -729,7 +749,7 @@
       </div>
       <div class="pt-4 border-t border-cyber-700">
         <button onclick="clearHistory()" class="w-full py-2 rounded-xl bg-red-950/40 hover:bg-red-900/60 border border-red-800 text-xs text-red-300 font-medium transition">
-          Clear Local Scan History
+          Clear My Scan History
         </button>
       </div>
     </div>
@@ -763,12 +783,12 @@
     let selectedSeverity = 'all';
     let selectedFile = null;
     let scanHistory = [];
+    let googleInitializedClientId = null;
 
     // App Initialization
     window.addEventListener('DOMContentLoaded', async () => {
-      loadHistoryFromStorage();
       await checkAuthStatus();
-      initGoogleIdentity();
+      initGoogleIdentity(0);
     });
 
     // -------------------------------------------------------------------------
@@ -781,6 +801,10 @@
       const scannerBtn = document.getElementById('navScannerBtn');
 
       if (viewName === 'scanner') {
+        if (!currentUser) {
+          openAuthModal();
+          return;
+        }
         briefingView.classList.add('hidden');
         scannerView.classList.remove('hidden');
 
@@ -811,17 +835,14 @@
     async function checkAuthStatus() {
       try {
         const res = await fetch('/auth/me');
-        if (res.ok) {
-          const data = await res.json();
-          googleClientId = data.google_client_id;
-          if (data.authenticated && data.user) {
-            setLoggedInUser(data.user);
-          } else {
-            setLoggedOutState();
-          }
-        }
+        if (!res.ok) throw new Error('Unable to check sign-in status.');
+        const data = await res.json();
+        googleClientId = data.google_client_id;
+        if (data.authenticated && data.user) setLoggedInUser(data.user);
+        else setLoggedOutState();
       } catch (err) {
         console.warn('Auth status check error:', err);
+        setLoggedOutState();
       }
     }
 
@@ -829,19 +850,28 @@
       currentUser = user;
       document.getElementById('unauthNavContainer').classList.add('hidden');
       document.getElementById('authNavContainer').classList.remove('hidden');
+      document.getElementById('navScannerLockBadge').classList.add('hidden');
 
       document.getElementById('userNameTxt').textContent = user.name || user.email.split('@')[0];
       document.getElementById('userEmailTxt').textContent = user.email;
       if (user.picture) {
         document.getElementById('userAvatarImg').src = user.picture;
       }
+      document.getElementById('adminActivityPanel').classList.toggle('hidden', user.role !== 'admin');
+      loadHistoryFromStorage();
+      if (user.role === 'admin') loadAdminDashboard();
       closeAuthModal();
     }
 
     function setLoggedOutState() {
       currentUser = null;
+      scanHistory = [];
+      updateHistoryUI();
+      document.getElementById('adminActivityPanel').classList.add('hidden');
       document.getElementById('authNavContainer').classList.add('hidden');
       document.getElementById('unauthNavContainer').classList.remove('hidden');
+      document.getElementById('navScannerLockBadge').classList.remove('hidden');
+      navigateView('briefing');
     }
 
     function openAuthModal() {
@@ -853,11 +883,17 @@
       document.getElementById('authModal').classList.add('hidden');
     }
 
-    function initGoogleIdentity() {
+    function initGoogleIdentity(attempt) {
       if (typeof google !== 'undefined' && google.accounts && google.accounts.id) {
         renderGoogleButton();
+      } else if (attempt < 20) {
+        setTimeout(() => initGoogleIdentity(attempt + 1), 300);
       } else {
-        setTimeout(initGoogleIdentity, 600);
+        const container = document.getElementById('gsiButtonContainer');
+        if (container && googleClientId) {
+          container.textContent = 'Google Sign-In could not load. Check network access and try again.';
+          container.classList.add('text-xs', 'text-amber-300');
+        }
       }
     }
 
@@ -866,10 +902,16 @@
       if (!container) return;
 
       if (googleClientId && typeof google !== 'undefined' && google.accounts && google.accounts.id) {
-        google.accounts.id.initialize({
-          client_id: googleClientId,
-          callback: handleGoogleCredentialResponse,
-        });
+        container.replaceChildren();
+        if (googleInitializedClientId !== googleClientId) {
+          google.accounts.id.initialize({
+            client_id: googleClientId,
+            callback: handleGoogleCredentialResponse,
+            ux_mode: 'popup',
+            auto_select: false,
+          });
+          googleInitializedClientId = googleClientId;
+        }
 
         google.accounts.id.renderButton(container, {
           theme: 'filled_black',
@@ -881,14 +923,14 @@
       } else {
         // Fallback button if Google Client ID is not yet configured in .env
         container.innerHTML = `
-          <button onclick="handleDemoLogin()" class="w-full max-w-xs py-2.5 px-4 rounded-full bg-white hover:bg-slate-100 text-slate-900 text-xs font-semibold flex items-center justify-center space-x-2.5 shadow transition">
+          <button onclick="showToast('Configure GOOGLE_CLIENT_ID to enable Google sign-in.')" class="w-full max-w-xs py-2.5 px-4 rounded-full bg-white hover:bg-slate-100 text-slate-900 text-xs font-semibold flex items-center justify-center space-x-2.5 shadow transition">
             <svg class="w-4 h-4" viewBox="0 0 24 24">
               <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
               <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
               <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/>
               <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/>
             </svg>
-            <span>Sign in with Google Account</span>
+            <span>Google Sign-In Not Configured</span>
           </button>
         `;
       }
@@ -917,12 +959,11 @@
     async function handleDemoLogin() {
       try {
         const res = await fetch('/auth/demo', { method: 'POST' });
-        if (res.ok) {
-          const data = await res.json();
-          setLoggedInUser(data.user);
-          showToast(`Authenticated as ${data.user.name}`);
-          navigateView('scanner');
-        }
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Demo sign-in failed.');
+        setLoggedInUser(data.user);
+        showToast(`Authenticated as ${data.user.name}`);
+        navigateView('scanner');
       } catch (err) {
         showToast('Demo login error: ' + err.message);
       }
@@ -933,7 +974,6 @@
         await fetch('/auth/logout', { method: 'POST' });
         setLoggedOutState();
         showToast('Signed out successfully.');
-        navigateView('briefing');
       } catch (e) {
         setLoggedOutState();
       }
@@ -1345,30 +1385,64 @@
       URL.revokeObjectURL(url);
     }
 
+    async function loadAdminDashboard() {
+      try {
+        const [usersResponse, activityResponse] = await Promise.all([
+          fetch('/admin/users'),
+          fetch('/admin/activity?limit=100'),
+        ]);
+        if (!usersResponse.ok || !activityResponse.ok) {
+          throw new Error('Unable to load administrator activity.');
+        }
+        const [users, activity] = await Promise.all([
+          usersResponse.json(),
+          activityResponse.json(),
+        ]);
+        document.getElementById('adminUsersList').innerHTML = users.map(user => `
+          <div class="border-b border-cyber-800 pb-2">
+            <div class="text-slate-200">${escapeHtml(user.name)} <span class="text-amber-300">(${escapeHtml(user.role)})</span></div>
+            <div>${escapeHtml(user.email)}</div>
+          </div>
+        `).join('') || '<p>No users yet.</p>';
+        document.getElementById('adminActivityList').innerHTML = activity.map(item => `
+          <div class="border-b border-cyber-800 pb-2">
+            <div class="text-slate-200">${escapeHtml(item.event)} — ${escapeHtml(item.actor_email)}</div>
+            <div>${new Date(item.created_at * 1000).toLocaleString()} ${escapeHtml(item.details.target || '')}</div>
+          </div>
+        `).join('') || '<p>No activity yet.</p>';
+      } catch (err) {
+        showToast(err.message);
+      }
+    }
+
     // History Storage
     function saveScanToHistory(report) {
       scanHistory = scanHistory.filter(h => h.summary.scan_id !== report.summary.scan_id);
       scanHistory.unshift(report);
       if (scanHistory.length > 20) scanHistory.pop();
-      try {
-        localStorage.setItem('warden_scan_history', JSON.stringify(scanHistory));
-      } catch (e) {}
       updateHistoryUI();
     }
 
-    function loadHistoryFromStorage() {
+    async function loadHistoryFromStorage() {
       try {
-        const saved = localStorage.getItem('warden_scan_history');
-        if (saved) {
-          scanHistory = JSON.parse(saved);
-        }
-      } catch (e) {}
+        const response = await fetch('/reports');
+        if (!response.ok) throw new Error('Unable to load scan history.');
+        scanHistory = await response.json();
+      } catch (err) {
+        showToast(err.message);
+      }
       updateHistoryUI();
     }
 
-    function clearHistory() {
+    async function clearHistory() {
+      try {
+        const response = await fetch('/reports', { method: 'DELETE' });
+        if (!response.ok) throw new Error('Unable to clear scan history.');
+      } catch (err) {
+        showToast(err.message);
+        return;
+      }
       scanHistory = [];
-      localStorage.removeItem('warden_scan_history');
       updateHistoryUI();
       toggleHistoryDrawer();
       showToast('Scan history cleared.');
@@ -1400,11 +1474,15 @@
       }).join('');
     }
 
-    function loadPastReport(scanId) {
-      const found = scanHistory.find(h => h.summary.scan_id === scanId);
-      if (found) {
-        handleScanComplete(found);
+    async function loadPastReport(scanId) {
+      try {
+        const response = await fetch(`/report/${scanId}`);
+        if (!response.ok) throw new Error('Unable to load this report.');
+        const report = await response.json();
+        handleScanComplete(report);
         toggleHistoryDrawer();
+      } catch (err) {
+        showToast(err.message);
       }
     }
 

@@ -16,6 +16,7 @@ import os
 import re
 
 import requests
+from pydantic import ValidationError
 
 from warden.models import Finding, Severity
 
@@ -105,12 +106,14 @@ def _extract_json_array(text: str) -> list[dict]:
         # Last resort: find the first [...] block.
         bracket_match = re.search(r"\[.*\]", text, re.DOTALL)
         if not bracket_match:
-            return []
+            raise LLMReviewError("LLM response did not contain a valid JSON findings array.")
         try:
             data = json.loads(bracket_match.group(0))
-        except json.JSONDecodeError:
-            return []
-    return data if isinstance(data, list) else []
+        except json.JSONDecodeError as exc:
+            raise LLMReviewError("LLM response contained malformed JSON.") from exc
+    if not isinstance(data, list) or any(not isinstance(item, dict) for item in data):
+        raise LLMReviewError("LLM response did not match the findings array schema.")
+    return data
 
 
 def _call_groq(model: str, file_path: str, chunk: str, chunk_index: int, api_key: str) -> list[dict]:
@@ -165,25 +168,31 @@ def review_file(
     for idx, chunk in enumerate(_chunk(content)):
         raw_items = _call_groq(model, relative_path, chunk, idx, key)
         for n, item in enumerate(raw_items):
+            required = ("title", "description", "severity", "category", "recommendation")
+            if any(not isinstance(item.get(field), str) or not item[field].strip() for field in required):
+                raise LLMReviewError("LLM response omitted required finding fields.")
             try:
-                severity = Severity(str(item.get("severity", "info")).lower())
-            except ValueError:
-                severity = Severity.INFO
-
-            findings.append(
-                Finding(
+                severity = Severity(item["severity"].lower())
+                confidence = float(item.get("confidence", 0.6))
+                line_number = item.get("line_number")
+                if line_number is not None and (isinstance(line_number, bool) or not isinstance(line_number, int)):
+                    raise ValueError("line_number must be an integer or null")
+                if not 0 <= confidence <= 1:
+                    raise ValueError("confidence must be between 0 and 1")
+                findings.append(Finding(
                     id=f"llm:{relative_path}:{idx}:{n}",
-                    title=str(item.get("title", "Untitled finding"))[:200],
-                    description=str(item.get("description", ""))[:1000],
+                    title=item["title"][:200],
+                    description=item["description"][:1000],
                     severity=severity,
-                    category=str(item.get("category", "general"))[:50],
+                    category=item["category"][:50],
                     file_path=relative_path,
-                    line_number=item.get("line_number"),
+                    line_number=line_number,
                     snippet=None,
-                    recommendation=str(item.get("recommendation", ""))[:500],
+                    recommendation=item["recommendation"][:500],
                     source="llm",
-                    confidence=float(item.get("confidence", 0.6) or 0.6),
-                )
-            )
+                    confidence=confidence,
+                ))
+            except (ValueError, TypeError, ValidationError) as exc:
+                raise LLMReviewError("LLM response contained invalid finding data.") from exc
 
     return findings
